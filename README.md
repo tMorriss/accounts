@@ -1,0 +1,26 @@
+# アカウント管理基盤
+
+個人利用を想定した、パスキー認証によるアカウント管理Webアプリケーション。ユーザーの公開登録機能は設けず、管理用CLIで作成した単一ユーザーが、登録済みパスキーとログインセッションを管理する。
+
+## 採用方針
+
+- Python + FastAPIを採用し、データベースなどI/O処理は可能な範囲で非同期化する。
+- MariaDBを利用する。ユーザー、パスキーcredential、session、WebAuthn challengeの4テーブルを持つ。
+- WebAuthnのdiscoverable credential（resident key）を使い、ログイン画面にユーザーID入力欄を設けない。
+- 初期ユーザーはCLIで作成し、同じCLIで通常のsessionを発行して初回credentialを登録する。専用登録tokenやsetup画面は設けない。
+- Cookieに入れるのはランダムなセッションIDだけとし、ユーザー情報やcredential情報は入れない。
+- インターネット公開を前提にHTTPSを必須とする。
+- 構成上の秘密情報はデプロイ時の環境変数から渡し、リポジトリに秘密値を保存しない。
+
+## ドキュメント
+
+- [要件](docs/requirements.md)
+- [アーキテクチャとセキュリティ](docs/architecture.md)
+- [データベース](docs/database.md)
+- [API概要](docs/api.md)
+- [運用・デプロイ](docs/operations.md)
+- [コーディングエージェント向け指示](AGENTS.md)
+
+## 現在の状態
+
+このリポジトリは仕様ドキュメントから開始する。具体的な依存ライブラリのバージョン、DDL、Podmanの設定、実装は後続作業で仕様に沿って決定する。

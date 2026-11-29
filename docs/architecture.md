@@ -1,0 +1,70 @@
+# アーキテクチャとセキュリティ
+
+## 構成
+
+```text
+ブラウザー -- HTTPS --> TLS終端リバースプロキシ -- 内部HTTP --> FastAPI -- async DB接続 --> MariaDB
+```
+
+Podman上でアプリケーションとMariaDBを運用する。TLS終端は信頼できるリバースプロキシで行い、アプリコンテナやDBポートをインターネットへ直接公開しない。リバースプロキシ配下では信頼するproxy headerを限定し、クライアントが偽装した転送ヘッダーを無条件に採用しない。
+
+FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセスはasync対応のデータアクセス層で実装する。WebAuthn検証を担うライブラリは、challenge検証、origin/RP ID検証、discoverable credential、同期/非同期性を確認して実装開始時に選定・バージョン固定する。
+
+## WebAuthn設定
+
+- `WEBAUTHN_RP_ID`: 公開ホスト名（例示値を設定ファイルに実値として置かない）。
+- `WEBAUTHN_ORIGIN`: HTTPSの正確なorigin。scheme、hostname、必要時のportを含む。
+- `Accept-CH` response headerで`Sec-CH-UA-Full-Version-List`と`Sec-CH-UA-Platform-Version`を要求する。ブラウザーはhintを送らない場合がある。
+- `userVerification`: `required`を初期方針とする。
+- credential作成時はdiscoverable credentialを必須にし、credentialのユーザー検証を要求する。
+- WebAuthn ceremonyごとに暗号学的乱数challengeを生成し、MariaDBに保存する。challengeは全ceremonyで発行から1分で失効し、一回限り使用する。
+- assertionの署名、challenge、origin、RP ID hash、user presence、user verification、credential IDの一致をサーバーで検証する。
+- RP ID変更は既存パスキーを使えなくする可能性があるため、運用上の破壊的変更として扱う。
+
+## 認証フロー
+
+1. ブラウザーが認証開始を要求する。
+2. サーバーがdiscoverable credential向けの認証optionsと一時challengeを作り、challenge rowをMariaDBへcommitしてからoptionsを返す。
+3. ブラウザーがnavigator.credentials.getを呼び、ユーザーがパスキーを選んでユーザー検証を行う。
+4. ブラウザーがassertionをサーバーへ返す。
+5. ブラウザーはoptions応答で受け取ったopaqueな`challenge_id`とWebAuthn応答を返す。サーバーはDBからchallenge rowを読み、ceremony・期限・ユーザー/セッションへの紐付けとWebAuthn応答を検証し、credential IDからユーザーを特定する。
+6. DBトランザクション内で新しいセッションを作成する。セッションIDはCSPRNGによる256 bit以上の値をbase64url表現し、DBにはSHA-256ハッシュを保存する。
+7. Cookieには平文のセッションIDだけを設定する。ユーザーID、credential ID、権限、期限などはCookieに含めない。
+
+challengeはプロセス内に保持せず、専用の`challenge`テーブルに保存する。アプリ再起動や複数レプリカでも同じchallenge状態を参照できる。challenge rowはceremony種別と、必要に応じてuserおよび認証済みsession hashに紐付ける。challenge値自体はWebAuthn応答で署名対象となる公開nonceであり、生の値を保存してよい。発行時刻と期限を記録し、期限は発行から60秒後とする。
+
+期限切れchallenge rowは、新しいchallengeを発行する処理の中で削除する。challenge完了処理でも期限を必ず検証するため、掃除がまだ行われていない期限切れrowを有効扱いしない。
+
+options応答にはランダムな`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではDB行をトランザクション内でロックし、未期限・未消費・正しいceremony/flow/ユーザー/セッションを確認してchallengeを一度だけ消費する。同時に届いた完了要求は1つだけが成功できる。失敗した応答のchallengeも再利用せず破棄し、新しいoptionsを要求させる。
+
+## CLIによる初期登録・復旧
+
+1. 管理者がCLIでuserを作成する。
+2. CLIが通常sessionと同じ形式の256 bit以上のsession IDを生成し、DBにhash、user、発行時刻、有効期限を保存する。
+3. CLIはsession IDを一度だけ標準出力する。IDをログやシェル履歴へ残さない。CLI実行はWebAuthnを迂回する強い管理権限として扱い、実行者と対象userを監査記録する。
+4. 管理者はCLIが表示したCookie値を、アプリのHTTPSホストに対する`__Secure-session` Cookieとして安全にブラウザーへ設定する。属性は通常と同じ`Secure; HttpOnly; SameSite=Lax; Path=/`とし、`COOKIE_DOMAIN`が設定されていれば同じDomain値を付ける。
+5. そのsessionで管理画面を開き、通常のcredential追加フローから最初のパスキーを登録する。
+
+全credentialを失った場合もCLIで通常sessionを新規発行し、同じ方法で管理画面へ入りcredentialを追加する。専用の登録token、bootstrap用DB列、setup endpointは作らない。
+
+## セッション管理
+
+- 各リクエストでCookie値をハッシュし、DBの有効なsession hashと照合する。
+- 無操作期限は設けず、絶対期限のみを発行から30日とする。`created_at`と`expires_at`をサーバー側で検証し、期限をクライアント値だけで判断しない。
+- 認証成功後は必ず新しいsession IDを発行し、古い匿名challengeや既存sessionを認証済みとして昇格させない。
+- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionを作成するトランザクション内で`expires_at <= now`のsession rowを削除する。定期処理は設けない。
+- セッション管理画面で現在のCookie値やそのハッシュを表示しない。
+- 認証完了時にUser-Agent、受信したallowlist対象UA-CH、信頼できる接続情報から得た発行元IPをsession rowへスナップショット保存する。CLI発行sessionではこれらをNULLにする。UAとUA-CHは偽装可能なので認証判断には使わない。
+- セッション一覧には発行元IP、User-Agent、UA-CHを表示できる。値は未取得または解析不能の場合があり、利用者の正当性を証明する情報とはみなさない。
+
+## ブラウザー攻撃への対策
+
+- cookie認証の状態変更操作にCSRF対策を適用する。SameSite属性だけに依存せず、CSRF tokenまたは厳密なOrigin検査を組み合わせる。
+- HTMLへ値を挿入するときは適切にエスケープする。CSP等のセキュリティヘッダーを設定する。
+- challengeをDB上で一回使用後に消費し、ログイン・登録再送でリプレイできないようにする。
+- authentication、credential登録にレート制限を設ける。単一利用者であってもインターネット公開のため適用する。
+- reverse proxyでHTTPSを強制し、HSTSはTLS終端設定に合わせて適用する。
+
+## 機密情報・ログ
+
+DBパスワード等のデプロイ設定は環境変数から受け取る。ログへ記録しない値: Cookie、生のsession ID、challenge/credential assertion全体、DB接続文字列。CLIがsession IDを標準出力する場合はアプリログへ転送しない。ログはイベント種別、結果、時刻、相関IDなど必要最低限とし、ユーザー入力を無害化する。
