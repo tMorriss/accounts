@@ -1,0 +1,44 @@
+# API・画面概要
+
+APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映する。この文書では機能と認可要件を固定する。Web画面と同一originでAPIを提供する。
+
+## 認証状態
+
+- 未認証クライアントは`/login`へ案内する。
+- ログイン開始・完了APIを除き、管理APIは有効なCookie sessionを要求する。
+- WebAuthn options発行時にchallengeをDBへ保存する。challengeは全ceremonyで60秒有効、一回限り。ブラウザーが返す全フィールドをライブラリで検証し、クライアント申告のuser IDを認可判断に使わない。
+- JSON APIの状態変更にはCSRF防御を要求する。
+
+## エンドポイント案
+
+| Method | Path | 用途 | 認証 |
+|---|---|---|---|
+| `GET` | `/login` | 認証ボタンだけの画面 | 不要 |
+| `POST` | `/api/authentication/options` | 期限切れchallengeを掃除し、discoverable認証options発行 | 不要 |
+| `POST` | `/api/authentication/verify` | `challenge_id`とassertion検証、期限切れsessionを掃除してsession発行 | 不要 |
+| `POST` | `/api/logout` | 現在sessionの失効、Cookie消去 | 必要 |
+| `GET` | `/` | 認証後の管理画面 | 必要 |
+| `GET` | `/api/credentials` | 自分のcredential一覧 | 必要 |
+| `POST` | `/api/credentials/options` | 期限切れchallengeを掃除し、追加credential用options発行 | 必要 |
+| `POST` | `/api/credentials/verify` | `challenge_id`と追加credential検証・登録。表示名は登録時に指定可能 | 必要 |
+| `DELETE` | `/api/credentials/{credential_id}` | credential削除（最後の1件は拒否） | 必要 |
+| `GET` | `/api/sessions` | 有効なセッション一覧（作成日時、期限、IP、User-Agent、各UA-CH項目を含む） | 必要 |
+| `DELETE` | `/api/sessions/{session_handle}` | 指定セッション失効 | 必要 |
+| `DELETE` | `/api/sessions` | 全セッション失効 | 必要 |
+
+`session_handle`は管理画面で行を指定するための識別子であり、Cookie session IDを返さない。全件失効後は現在のCookieも削除し、再認証を要求する。
+
+## Cookie
+
+- `__Secure-session` CookieにはCSPRNGが生成したsession IDだけを格納する。
+- `Secure; HttpOnly; SameSite=Lax; Path=/`を必須とする。`COOKIE_DOMAIN`設定時はその値をDomain属性に設定する。
+- Cookie名は`__Secure-`接頭辞を使う。`__Host-`はDomain属性を許さないため使用しない。
+- CookieのMax-Ageは絶対期限を反映し、DBでもセッションの絶対期限を検証する。
+- 認証失敗・期限切れ・ログアウト時には同じ属性でCookieを消去する。
+
+## エラー
+
+- 認証失敗は一般化したエラーとして返し、credential IDの存在を漏らさない。
+- challenge期限切れ・再利用・期待するceremonyとの不一致は拒否し、新しいoptionsから再試行させる。
+- 最後のcredential削除要求には、CLI復旧を案内する安全なメッセージを返す。
+- DBや暗号ライブラリの内部エラー、stack trace、秘密値はクライアントへ返さない。
