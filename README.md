@@ -24,4 +24,40 @@
 
 ## 現在の状態
 
-このリポジトリは仕様ドキュメントから開始する。具体的な依存ライブラリのバージョン、DDL、Podmanの設定、実装は後続作業で仕様に沿って決定する。
+PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。DB接続や認証APIはまだない。
+
+## ローカル起動（開発用）
+
+Python 3.15以上とpipを用意し、リポジトリのルートで依存関係をインストールする。
+
+```powershell
+python -m pip install -e .
+```
+
+アプリは`docs/operations.md`で定義した必須環境変数がそろっていることを起動時に検査する。以下はローカル起動のためのダミー設定であり、DBには接続しない。`DATABASE_PASSWORD`には開発環境だけで使う値を設定する。
+
+```powershell
+$env:DATABASE_HOST = 'localhost'
+$env:DATABASE_PORT = '3306'
+$env:DATABASE_NAME = 'accounts'
+$env:DATABASE_USER = 'accounts'
+$env:DATABASE_PASSWORD = 'development-only'
+$env:WEBAUTHN_RP_ID = 'localhost'
+$env:WEBAUTHN_ORIGIN = 'https://localhost'
+$env:LOG_LEVEL = 'INFO'
+python -m uvicorn accounts.main:app --app-dir src --reload
+```
+
+不足・不正な設定がある場合は変数名だけを表示する。設定値や環境変数の一覧はログへ出さない。実運用では`DATABASE_PASSWORD`をsecret注入機構から渡す。
+
+## lint
+
+`uv`でlint依存を含む開発環境を作成し、Ruffでlintとformatを確認する。
+
+```powershell
+uv sync --group lint
+uv run ruff check .
+uv run ruff format --check .
+```
+
+GitHub Actionsの`CI` workflowはpull requestと手動実行で同じRuff確認を行う。
