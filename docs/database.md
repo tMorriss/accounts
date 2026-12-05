@@ -103,3 +103,13 @@ WebAuthnの認証・登録challengeを永続化する。challenge値そのもの
 - session全件失効: 対象ユーザーの全sessionを同一操作で無効化する。
 
 実装開始時に、この文書の型を対象MariaDBの対応型と選定ライブラリに照らしてmigrationへ落とし込む。
+
+## 初期migrationのDDL判断
+
+- migrationはAlembicで管理し、Alembic管理用の`alembic_version`以外に業務テーブルを追加しない。適用は運用コマンドから明示実行し、アプリ起動時には行わない。
+- SQLAlchemyのMariaDB/MySQL dialectで`BINARY`、`VARBINARY`、`BIGINT UNSIGNED`、`BLOB`、`JSON`を指定する。全業務テーブルをInnoDBにし、外部キーを有効にする。文字列用charsetは`utf8mb4`とする。
+- 仕様どおりテーブル名は単数形`user`とし、SQLAlchemyに識別子をquoteさせる。制約とindexには固定名を付け、後続migrationから安定して参照できるようにする。
+- credential/sessionからuserへの削除動作と`challenge.user_id`からuserへの削除動作は`RESTRICT`とし、認証データの暗黙削除を防ぐ。`ON DELETE CASCADE`は`challenge.session_id_hash`から`session.session_id_hash`への外部キーだけに指定し、session削除時に紐づくchallengeを削除する。
+- `challenge.ceremony_type`には仕様の2値だけを許すCHECK制約を置く。ユーザーID/セッションhash/期限の検索indexと、仕様で定めた一意制約を明示する。
+
+Alembic、SQLAlchemy、PyMySQLは`pyproject.toml`に互換範囲を宣言し、`uv.lock`で実際に利用するバージョンを固定する。SQLAlchemyはMariaDB dialect、Alembicはrevisionの適用・巻き戻しとSQLAlchemy統合を提供し、PyMySQLはmigration CLIの同期接続だけに用いる。PyPIと公式資料でPython 3.15対応およびMariaDB dialect対応を確認した。実行時アプリ用のasync DB driver/ORMはこのPRで決めない。

@@ -177,7 +177,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 設定は`pydantic-settings`で`docs/operations.md`に定義された環境変数だけを読む。必須値の欠落・形式エラーは環境変数名のみを報告し、Pydanticの例外本文や入力値をそのまま表示しない。`.env`ファイルは読み込まない。`DATABASE_PASSWORD`は`SecretStr`として扱う。
 
-PR 01で固定する直接依存のバージョンは`pyproject.toml`に完全一致で記載する。FastAPIはHTTP framework、Dishkaは設計で決めたscope付きDI、`pydantic-settings`は環境変数の型検証、UvicornはASGI開発サーバーとして採用する。PR 01ではDB driver/ORM、migration、WebAuthn libraryを追加しない。
+直接依存は`pyproject.toml`で互換バージョン範囲を宣言し、`uv.lock`で開発・CI・配布時に使用する解決バージョンを固定する。SQLAlchemyとAlembicは互換性への影響を考慮してマイナー系列まで範囲を限定する。FastAPIはHTTP framework、Dishkaは設計で決めたscope付きDI、`pydantic-settings`は環境変数の型検証、UvicornはASGI開発サーバーとして採用する。PR 01ではDB driver/ORM、migration、WebAuthn libraryを追加しない。
 
 ## 仕様上の未決定事項
 
