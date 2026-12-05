@@ -1,0 +1,186 @@
+# アプリケーションコード設計
+
+## 目的と適用範囲
+
+この文書は`docs/architecture.md`のシステム構成・セキュリティ方針を、Pythonアプリケーション内のモジュール境界、依存方向、リクエスト処理、トランザクションに落とし込む。既存の要件・DB・API仕様を実装可能なコード構造へ整理するもので、新しい認証動作やAPI契約を追加するものではない。
+
+実装時の依存バージョンとドライバー選定は、各実装PRで公式資料・保守状況・互換性を確認して固定する。WebAuthn処理には`py_webauthn`を使い、DIコンテナにはDishkaを使う。フレームワークとDBは、それぞれ既定のFastAPIとMariaDBを使う。
+
+## アーキテクチャ方針
+
+- FastAPI routeはHTTP入出力、認証依存の適用、アプリケーションサービス呼び出しに限定する。
+- オブジェクトの生成とライフサイクル管理にはDishkaを使う。FastAPIの`Depends`はCookie・request header等のHTTP文脈を扱う依存に使い、service/repositoryを独自に組み立てない。
+- 認証・登録・失効などの処理順序とユースケースはapplication層に置く。
+- challengeの期限・一回消費、sessionの絶対期限、最後のcredentialを削除しない規則など、認証上の不変条件はサービスとDBトランザクションの両方で守る。
+- MariaDB、`py_webauthn`、Cookie、proxy headerなど外部仕様との接点はinfrastructureまたはweb境界に閉じる。
+- DB I/Oはasync対応のrepositoryを使う。同期専用のWebAuthn検証はevent loopを塞がない実行境界に隔離する。
+- 依存方向は`web / cli → application → domain`とし、`infrastructure`はapplication/domainのportを実装する。domain/applicationからFastAPI、MariaDB driver、`py_webauthn`の具体型を参照しない。
+- 4つの業務テーブル以外に認証状態を保存する独自テーブルやプロセス内永続状態を作らない。rate limitの状態保存先など、現行仕様で未確定のものは先に仕様を決める。
+
+## パッケージ構成案
+
+```text
+src/accounts/
+  __init__.py
+  main.py                         # create_app、Dishka containerとrouterの登録
+  config.py                       # 環境設定・起動時検証
+  lifespan.py                     # DB pool等の生成と終了
+  domain/
+    models.py                     # User、Credential、Session、Challengeの内部表現
+    errors.py                     # ユースケース上の例外
+    policies.py                   # 固定期限等の純粋な規則
+  application/
+    ports.py                      # repository、transaction、WebAuthn等のinterface
+    services/
+      authentication.py           # discoverable login options/verify
+      registration.py             # credential options/verify
+      credentials.py              # 一覧・削除
+      sessions.py                 # session発行・認可・失効・一覧
+      users.py                    # CLI用user作成・状態取得
+    dto.py                        # web/CLIとの間で使う内部入出力型
+  web/
+    dependencies.py               # Cookie等のHTTP文脈からuser/sessionを解決
+    errors.py                     # 安全なHTTPエラー変換
+    routes/
+      pages.py                    # /login、/
+      authentication.py           # /api/authentication/*
+      credentials.py              # /api/credentials/*
+      sessions.py                 # /api/sessions、/api/logout
+    security/
+      cookies.py                  # __Secure-session発行・消去
+      csrf.py                     # 状態変更要求のOrigin検証
+      headers.py                  # Accept-CH等の応答header
+    schemas.py                    # API request/response schema
+  cli/
+    main.py                       # 管理CLI entry point
+    commands.py                   # user/session/status command
+  infrastructure/
+    database.py                   # async engine/poolとtransaction管理
+    di.py                         # Dishka providersとcontainer構築
+    repositories/
+      users.py
+      credentials.py
+      sessions.py
+      challenges.py
+    webauthn/
+      py_webauthn_adapter.py       # py_webauthn型との変換・検証
+    security/
+      session_ids.py              # CSPRNG ID・hash
+      client_metadata.py          # UA/UA-CH/IPのallowlist抽出
+    logging.py                    # secretを除外した構造化logging
+  templates/
+  static/
+
+migrations/                       # バージョン管理されたDB migration
+```
+
+これは責務の境界をレビューするための配置案である。実装時に小規模なモジュール統合は許容するが、依存方向とセキュリティ境界を崩さず、将来機能のためだけの抽象化を増やさない。
+
+## モジュールの責務
+
+### Composition root、Dishka、設定
+
+`main.py`はFastAPI appとDishka async container、routerを組み立てるcomposition rootにする。`infrastructure/di.py`にDishka `Provider`を定義し、application service、repository、DB資源の依存関係を一か所で結ぶ。domain/application層はDishka APIをimportせず、containerの詳細を知らない。
+
+Dishka `APP` scopeには設定、DB engine/pool等のアプリケーション寿命資源を置く。HTTP要求ではDishkaのFastAPI integrationが`REQUEST` scopeを管理し、repositoryやrequestに閉じるDB session等を提供する。transactionはHTTP要求全体に暗黙に結び付けず、serviceがユースケースの原子性を明示する。scopeは短命なobjectが長命なobjectを保持しないよう設定する。
+
+FastAPI handlerはDishkaの`FromDishka`と`@inject`（または同integrationのroute機能）でserviceを受け取る。CookieやheaderなどFastAPI固有の値を読む認証dependencyは`web/dependencies.py`に置き、必要なserviceはDishkaから注入する。DishkaのFastAPI integrationにある`FastapiProvider`、`setup_dishka`、scope終了時のcontainer closeを使ってrequest/applicationの寿命を接続する。CLIは同じprovider定義からasync containerを構築し、各commandの実行中に短命scopeを開いて同じapplication serviceを解決する。
+
+`lifespan.py`でcontainerとDB pool等の資源を起動・終了する。設定は`config.py`が環境から読み、起動時に必須値、origin、RP ID、session TTL、任意の`COOKIE_DOMAIN`を検証する。設定オブジェクトやDB接続情報をログへ出さない。
+
+### Web境界
+
+route handlerはJSON/schemaの検証、web固有の認証依存、application serviceの呼び出し、HTTP status/header/cookieへの変換を担当する。SQL、challenge消費、credential所有権判定、WebAuthnの直接呼び出しをrouteに書かない。
+
+`dependencies.py`はCookieからsession IDを受け取り、hash化してDishkaから注入されたservice経由で有効sessionとuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
+
+### Application/domain
+
+serviceは1ユースケースの手順とtransaction境界を持つ。DB操作はport越しに行う。domain modelはDB rowや外部ライブラリ型をそのまま公開せず、session ID、session hash、credential ID、時刻などを明示して扱う。認証の成功/失敗理由のうち、外部へ返す詳細を限定する。
+
+repository interfaceはasyncメソッドとし、永続化の都合をserviceへ漏らさない。複数repositoryをまたぐ原子的処理はUnit of Workまたはtransaction scopeでまとめる。transaction境界の一覧は後述のフローに従う。
+
+### Infrastructure
+
+database moduleはasync接続pool、接続終了、transaction contextを管理する。各repositoryは1つの業務テーブルを中心に永続化し、パラメータ化SQL/ORMを使う。migrationはアプリ起動時に無条件自動実行せず、運用手順で明示適用する。
+
+`py_webauthn_adapter.py`だけが`py_webauthn`のoption/credential型を知る。application serviceへは内部DTOと正規化された検証結果を返し、例外詳細をそのまま上位へ渡さない。ライブラリの公開関数が同期処理である場合、同期検証をworker thread等へ隔離する方式を実装時に確認し、I/Oを同期化しない。
+
+`session_ids.py`は256 bit以上のCSPRNG値をbase64urlへ変換し、検証用SHA-256 hashを作る。平文IDは発行処理とHTTP cookie/CLIの一度限りの出力境界でのみ扱い、DB・ログ・DTOの不用意な表現文字列に含めない。
+
+`client_metadata.py`は許可されたUser-Agent/UA-CH headerと信頼できる接続情報からsession作成時の表示用metadataを抽出する。転送headerの信頼proxy設定を一元化し、metadataを認証・認可へ渡さない。
+
+### CLI
+
+CLIは同じDishka provider群からapplication service、repository、transaction管理を解決し、独自のsession発行実装を持たない。session IDを表示するコマンドは標準出力へ一度だけ書き、loggerを通さない。監査記録はsession発行イベント、操作者、user、時刻を記録するが、session ID/hashを含めない。CLIのDB初期化やmigration適用と、アプリの通常起動を混同しない。
+
+## 主要処理フローとtransaction境界
+
+### ログイン
+
+1. authentication options routeがserviceを呼ぶ。
+2. serviceがchallenge生成と期限切れchallenge掃除を同一transactionで行い、認証用challengeを保存・commitしてからoptions DTOを返す。
+3. `py_webauthn_adapter`がdiscoverable credential向けoptionsを生成する。challenge値とopaqueなchallenge IDをブラウザーへ返す。
+4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
+5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
+6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowも再取得して未削除・所有者・検証に用いた公開鍵の整合を確認し、利用情報を更新する。credential追加ではcredential insertを行う。session発行では新規session hashを保存する。challenge消費と関連するDB更新は同一transactionで確定し、期限切れsession削除もsession発行transactionに含める。
+7. routeがsession ID平文をCookieへ設定する。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
+
+> 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。対象MariaDBでのlocking readとisolation動作を実装時に確認し、repository transactionの実装PRで具体的なSQLを記録する。
+
+### credential登録
+
+1. 認証済みsession dependencyが有効なuserとsession hashを解決する。
+2. options serviceはchallenge掃除、新challenge保存を行い、challengeにuser IDとsession hashを紐付ける。
+3. verify serviceはchallengeと登録検証に必要な状態を読み出し、DB lock外で`py_webauthn`により登録応答を検証する。
+4. 最終transaction内でchallenge rowをlockし、未消費・期限・ceremony・user/session紐付けを再確認する。challenge削除とcredential insertを同一transactionで確定する。検証失敗でもchallengeを消費して再利用を防ぐ。credential IDの重複は安全な一般化エラーにする。
+5. credential秘密鍵は保存しない。追加時に指定された表示名だけを保存し、更新APIを作らない。
+
+### credential削除
+
+同一ユーザーのcredential数を競合に強いtransaction内で検査し、最後の1件なら削除を拒否する。所有者の異なるcredential IDの存在を応答から区別しない。
+
+### sessionとログアウト
+
+session認可は各requestでCookie IDをhash化し、DBで期限・userとの関連・失効状態を確認する。新規session作成時は期限切れrowを同一transactionで削除する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
+
+## HTTP routeとservice対応
+
+| Route | 主なservice | 境界上の注意 |
+|---|---|---|
+| `GET /login` | なし | 認証ボタンだけの画面 |
+| `POST /api/authentication/options` | authentication | options commit後に応答 |
+| `POST /api/authentication/verify` | authentication, sessions | 一般化エラー、新session発行 |
+| `GET /` | 認証dependency | 有効session必須 |
+| `POST /api/credentials/options` | registration | 認証済sessionとchallenge紐付け |
+| `POST /api/credentials/verify` | registration | credential insertとchallenge消費を同時確定 |
+| `GET /api/credentials` | credentials | 自分のcredentialのみ |
+| `DELETE /api/credentials/{credential_id}` | credentials | 最後のcredentialを残す |
+| `GET /api/sessions` | sessions | 有効sessionと表示用metadataのみ |
+| `DELETE /api/sessions/{session_handle}` | sessions | 自分の行に限定 |
+| `DELETE /api/sessions` | sessions | 全件失効後Cookie消去 |
+| `POST /api/logout` | sessions | 現在session失効とCookie消去 |
+
+正確なschema、status code、error codeは`docs/api.md`と実装時OpenAPIを一致させる。route名やresponse fieldの追加・変更を設計書だけで確定しない。
+
+## フロントエンド境界
+
+サーバーは`/login`と認証後の管理画面、および同一originのJSON APIを配信する。画面はWebAuthn browser APIを開始し、challenge IDと応答をAPIへ送るが、認証成否や公開鍵検証を判断しない。CSRF対策はAPI側のOrigin検査を必須とし、同一origin通信を保つ。HTMLへ表示するcredential名、User-Agent等はescapeする。
+
+画面実装に大きなSPA frameworkが必要な要件は現時点でない。静的HTMLと最小のJavaScriptを第一候補とし、依存追加が必要ならPR内に理由を記す。CSPはWebAuthnと選択したasset方式を許しつつ、不要なinline/evalを避ける。
+
+Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](https://dishka.readthedocs.io/en/latest/integrations/fastapi.html)を参照する。導入時にFastAPI/Pythonとの互換バージョンを確認して固定する。
+
+## 仕様上の未決定事項
+
+次は既存仕様から一意に決まらないため、実装時に安全な具体策を選んで根拠を記録するか、重要な外部挙動を固定する必要があれば該当仕様文書を先に更新する。
+
+- レート制限の対象ごとの閾値、期間、状態保存方法
+- MariaDBの採用バージョンとPython async driver/ORMの組合せ
+- APIの最終status code、error code、request/response schema
+- user名の正規化・重複時のCLI動作とcredential表示名の入力規則
+- `COOKIE_DOMAIN`のPublic Suffix判定に使う方式と更新運用
+- proxyの信頼CIDRと転送headerの設定方法
+- challenge完了のlocking read/isolationに関する対象MariaDBでの具体的なSQL手順
+
+上記の判断で固定要件や重要な認証動作を変える必要が生じたら、この設計書だけを書き換えず、先にrequirements/architecture/database/APIの該当仕様を更新する。
