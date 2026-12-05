@@ -28,7 +28,7 @@ PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定�
 
 ## ローカル起動（開発用）
 
-Python 3.11以上とpipを用意し、リポジトリのルートで依存関係をインストールする。
+Python 3.15以上とpipを用意し、リポジトリのルートで依存関係をインストールする。
 
 ```powershell
 python -m pip install -e .
@@ -49,3 +49,15 @@ python -m uvicorn accounts.main:app --app-dir src --reload
 ```
 
 不足・不正な設定がある場合は変数名だけを表示する。設定値や環境変数の一覧はログへ出さない。実運用では`DATABASE_PASSWORD`をsecret注入機構から渡す。
+
+## lint
+
+`uv`でlint依存を含む開発環境を作成し、Ruffでlintとformatを確認する。
+
+```powershell
+uv sync --group lint
+uv run ruff check .
+uv run ruff format --check .
+```
+
+GitHub Actionsの`CI` workflowはpull requestと手動実行で同じRuff確認を行う。

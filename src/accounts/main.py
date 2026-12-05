@@ -31,7 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await app.state.dishka_container.close()
 
-    app = FastAPI(title="Personal Accounts", lifespan=lifespan)
+    app = FastAPI(title='Personal Accounts', lifespan=lifespan)
     setup_dishka(container=container, app=app)
     return app
 
