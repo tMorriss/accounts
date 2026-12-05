@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "personal-accounts"
+version = "0.1.0"
+description = "個人用アカウント管理基盤"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dishka==1.10.1",
+    "fastapi==0.165.1",
+    "pydantic-settings==2.16.4",
+    "uvicorn[standard]==0.55.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/accounts"]
+
+[tool.uv]
+package = true
+

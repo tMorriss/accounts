@@ -171,6 +171,14 @@ session認可は各requestでCookie IDをhash化し、DBで期限・userとの�
 
 Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](https://dishka.readthedocs.io/en/latest/integrations/fastapi.html)を参照する。導入時にFastAPI/Pythonとの互換バージョンを確認して固定する。
 
+### PR 01の起動構成
+
+`src/accounts/main.py`の`create_app`が設定を読み、`make_async_container`でasync containerを作り、`setup_dishka`でFastAPIへ接続する。設定は`ApplicationProvider`から`Scope.APP`で提供する。`FastapiProvider`を登録し、HTTP要求ごとの`Scope.REQUEST`はDishkaのFastAPI integrationに管理させる。現時点でREQUEST scopeの業務依存はまだ登録しない。アプリケーションlifespan終了時に同じcontainerをasyncでcloseする。
+
+設定は`pydantic-settings`で`docs/operations.md`に定義された環境変数だけを読む。必須値の欠落・形式エラーは環境変数名のみを報告し、Pydanticの例外本文や入力値をそのまま表示しない。`.env`ファイルは読み込まない。`DATABASE_PASSWORD`は`SecretStr`として扱う。
+
+PR 01で固定する直接依存のバージョンは`pyproject.toml`に完全一致で記載する。FastAPIはHTTP framework、Dishkaは設計で決めたscope付きDI、`pydantic-settings`は環境変数の型検証、UvicornはASGI開発サーバーとして採用する。PR 01ではDB driver/ORM、migration、WebAuthn libraryを追加しない。
+
 ## 仕様上の未決定事項
 
 次は既存仕様から一意に決まらないため、実装時に安全な具体策を選んで根拠を記録するか、重要な外部挙動を固定する必要があれば該当仕様文書を先に更新する。
