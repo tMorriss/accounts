@@ -16,6 +16,7 @@
 
 - [要件](docs/requirements.md)
 - [アーキテクチャとセキュリティ](docs/architecture.md)
+- [アプリケーションコード設計](docs/application-architecture.md)
 - [データベース](docs/database.md)
 - [API概要](docs/api.md)
 - [運用・デプロイ](docs/operations.md)

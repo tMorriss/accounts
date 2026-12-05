@@ -11,6 +11,7 @@
 - `README.md`
 - `docs/requirements.md`
 - `docs/architecture.md`
+- `docs/application-architecture.md`
 - `docs/database.md`
 - `docs/api.md`
 - `docs/operations.md`
