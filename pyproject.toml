@@ -9,14 +9,19 @@ description = "個人用アカウント管理基盤"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "dishka==1.10.1",
-    "fastapi==0.165.1",
-    "pydantic-settings==2.16.4",
-    "uvicorn[standard]==0.55.0",
+    "dishka>=1.10,<2",
+    "fastapi>=0.165,<1",
+    "pydantic-settings>=2.16,<3",
+    "uvicorn[standard]>=0.55,<1",
 ]
 
 [dependency-groups]
-lint = ["ruff==0.17.6"]
+lint = ["ruff>=0.17,<0.18"]
+migrations = [
+    "alembic>=1.20,<1.21",
+    "PyMySQL>=1.2,<2",
+    "SQLAlchemy>=2.1,<2.2",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/accounts"]

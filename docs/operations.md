@@ -37,6 +37,23 @@
 6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-session` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
 7. 管理画面からcredentialを追加し、その後はパスキーでログインする。
 
+## DB migration
+
+スキーマ変更はAlembicのmigrationとして管理し、アプリ起動時には自動適用しない。migrationコマンドを実行する環境にPython依存を用意し、`DATABASE_HOST`、`DATABASE_PORT`、`DATABASE_NAME`、`DATABASE_USER`、`DATABASE_PASSWORD`を環境から注入する。`DATABASE_PASSWORD`をコマンド引数や設定ファイルへ書かない。
+
+```powershell
+uv sync --locked --group migrations
+uv run --locked --group migrations alembic -c alembic.ini upgrade head
+```
+
+適用済みrevisionは`alembic_version`で確認できる。直前のmigrationを巻き戻す場合は次を実行する。
+
+```powershell
+uv run --locked --group migrations alembic -c alembic.ini downgrade -1
+```
+
+初期migrationをすべて巻き戻すには`downgrade base`を使う。downgradeは4業務テーブルとそのデータを削除するため、対象環境を確認してから実行する。migration実行用PyMySQLは同期CLI専用であり、アプリケーションのasync DB driver選定は後続PRで行う。
+
 ## 運用コマンドの要件
 
 実装CLIは少なくとも以下を提供する。

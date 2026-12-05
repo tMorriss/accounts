@@ -24,10 +24,12 @@ jobs:
         with:
           version: 0.13.10
           enable-cache: true
-          cache-dependency-glob: pyproject.toml
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
 
       - name: lint依存をインストール
-        run: uv sync --only-group lint
+        run: uv sync --locked --only-group lint
 
       - name: Ruffでlint
         run: uv run --no-sync ruff check .
