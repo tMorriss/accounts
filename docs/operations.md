@@ -39,10 +39,10 @@
 
 ## DB初期スキーマ
 
-初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。PowerShellからMariaDBクライアントでアプリ用databaseに接続する。`--password`はパスワードの入力プロンプトを表示し、値をコマンド履歴に残さない。
+初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。Linux上で、`DATABASE_NAME`に設定したアプリ用databaseへsudo経由で接続する。
 
-```powershell
-mariadb --host="$env:DATABASE_HOST" --port="$env:DATABASE_PORT" --user="$env:DATABASE_USER" --database="$env:DATABASE_NAME" --password
+```sh
+sudo mariadb "$DATABASE_NAME"
 ```
 
 接続後、MariaDBプロンプトで次を実行する。
