@@ -2,7 +2,7 @@
 
 ## 共通ルール
 
-- DBはMariaDB。スキーマ変更はバージョン管理されたmigrationで行う。
+- DBはMariaDB。初期スキーマは`database/initial_schema.sql`で作成する。既存DBのスキーマ変更はレビュー可能な適用SQLと運用・復旧手順を追加し、アプリ起動時に自動適用しない。
 - Unix timeはUTC基準の秒単位整数を使い、整数列（原則`BIGINT UNSIGNED`）に保存する。
 - UUIDv7はアプリケーション側で生成し、MariaDBのバージョン依存のUUIDv7関数に依存しない。
 - UUIDは`BINARY(16)`で保存し、APIやCLIでは標準UUID文字列表現に変換する。
@@ -102,14 +102,14 @@ WebAuthnの認証・登録challengeを永続化する。challenge値そのもの
 - credential削除: 同一ユーザーのcredential数確認と削除を競合に強いトランザクションで行い、最後の1件を削除しない。
 - session全件失効: 対象ユーザーの全sessionを同一操作で無効化する。
 
-実装開始時に、この文書の型を対象MariaDBの対応型と選定ライブラリに照らしてmigrationへ落とし込む。
+初期スキーマSQLはこの文書の型と制約をMariaDB向けに表現する。
 
-## 初期migrationのDDL判断
+## 初期スキーマSQLのDDL判断
 
-- migrationはAlembicで管理し、Alembic管理用の`alembic_version`以外に業務テーブルを追加しない。適用は運用コマンドから明示実行し、アプリ起動時には行わない。
-- SQLAlchemyのMariaDB/MySQL dialectで`BINARY`、`VARBINARY`、`BIGINT UNSIGNED`、`BLOB`、`JSON`を指定する。全業務テーブルをInnoDBにし、外部キーを有効にする。文字列用charsetは`utf8mb4`とする。
-- 仕様どおりテーブル名は単数形`user`とし、SQLAlchemyに識別子をquoteさせる。制約とindexには固定名を付け、後続migrationから安定して参照できるようにする。
+- 初期スキーマは単一のSQLファイルで管理し、空のDBに対してMariaDBクライアントから明示実行する。アプリ起動時のDDL実行やmigration管理用テーブルは設けない。
+- `BINARY`、`VARBINARY`、`BIGINT UNSIGNED`、`BLOB`、`JSON`を使う。全業務テーブルをInnoDBにし、外部キーを有効にする。文字列用charsetは`utf8mb4`とする。
+- 仕様どおりテーブル名は単数形`user`とし、SQL識別子をquoteする。制約とindexには固定名を付ける。
 - credential/sessionからuserへの削除動作と`challenge.user_id`からuserへの削除動作は`RESTRICT`とし、認証データの暗黙削除を防ぐ。`ON DELETE CASCADE`は`challenge.session_id_hash`から`session.session_id_hash`への外部キーだけに指定し、session削除時に紐づくchallengeを削除する。
 - `challenge.ceremony_type`には仕様の2値だけを許すCHECK制約を置く。ユーザーID/セッションhash/期限の検索indexと、仕様で定めた一意制約を明示する。
 
-Alembic、SQLAlchemy、PyMySQLは`pyproject.toml`に互換範囲を宣言し、`uv.lock`で実際に利用するバージョンを固定する。SQLAlchemyはMariaDB dialect、Alembicはrevisionの適用・巻き戻しとSQLAlchemy統合を提供し、PyMySQLはmigration CLIの同期接続だけに用いる。PyPIと公式資料でPython 3.15対応およびMariaDB dialect対応を確認した。実行時アプリ用のasync DB driver/ORMはこのPRで決めない。
+初期スキーマ適用はMariaDBクライアントを使い、アプリ用のPython DB driver/ORMは後続PRで選定する。既存DBの将来変更では、手動適用するSQLとバックアップ・復旧手順を同じ変更に含める。

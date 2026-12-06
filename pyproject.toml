@@ -17,11 +17,6 @@ dependencies = [
 
 [dependency-groups]
 lint = ["ruff>=0.17,<0.18"]
-migrations = [
-    "alembic>=1.20,<1.21",
-    "PyMySQL>=1.2,<2",
-    "SQLAlchemy>=2.1,<2.2",
-]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/accounts"]
