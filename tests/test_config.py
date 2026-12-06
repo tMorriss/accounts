@@ -45,7 +45,7 @@ def test_load_settings_rejects_empty_origins_without_showing_secret(monkeypatch:
     with pytest.raises(RuntimeError) as error:
         config.load_settings()
 
-    assert 'webauthn_origins' in str(error.value)
+    assert 'WEBAUTHN_ORIGINS' in str(error.value)
     assert 'test-only' not in str(error.value)
 
 

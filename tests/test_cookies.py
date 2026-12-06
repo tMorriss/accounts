@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from http.cookies import SimpleCookie
+
 from starlette.responses import Response
 
 from accounts.web.security.cookies import SESSION_COOKIE_NAME, clear_auth_cookie, set_auth_cookie
@@ -34,7 +36,9 @@ def test_clear_auth_cookie_uses_matching_scope_and_security_attributes() -> None
     clear_auth_cookie(response, cookie_domain='example.test')
 
     cookie = response.headers['set-cookie']
-    assert cookie.startswith(f'{SESSION_COOKIE_NAME}=;')
+    parsed_cookie = SimpleCookie()
+    parsed_cookie.load(cookie)
+    assert parsed_cookie[SESSION_COOKIE_NAME].value == ''
     assert 'Max-Age=0' in cookie
     assert 'Expires=' in cookie
     assert 'Path=/' in cookie
