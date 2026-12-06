@@ -71,7 +71,8 @@ src/accounts/
   templates/
   static/
 
-migrations/                       # バージョン管理されたDB migration
+database/
+  initial_schema.sql              # 初回作成用のMariaDBスキーマ
 ```
 
 これは責務の境界をレビューするための配置案である。実装時に小規模なモジュール統合は許容するが、依存方向とセキュリティ境界を崩さず、将来機能のためだけの抽象化を増やさない。
@@ -102,7 +103,7 @@ repository interfaceはasyncメソッドとし、永続化の都合をserviceへ
 
 ### Infrastructure
 
-database moduleはasync接続pool、接続終了、transaction contextを管理する。各repositoryは1つの業務テーブルを中心に永続化し、パラメータ化SQL/ORMを使う。migrationはアプリ起動時に無条件自動実行せず、運用手順で明示適用する。
+database moduleはasync接続pool、接続終了、transaction contextを管理する。各repositoryは1つの業務テーブルを中心に永続化し、パラメータ化SQL/ORMを使う。初期スキーマはMariaDBクライアントから明示適用し、アプリ起動時にDDLを実行しない。既存DBの変更は適用SQLと運用・復旧手順を明記して手動実行する。
 
 `py_webauthn_adapter.py`だけが`py_webauthn`のoption/credential型を知る。application serviceへは内部DTOと正規化された検証結果を返し、例外詳細をそのまま上位へ渡さない。ライブラリの公開関数が同期処理である場合、同期検証をworker thread等へ隔離する方式を実装時に確認し、I/Oを同期化しない。
 
@@ -112,7 +113,7 @@ database moduleはasync接続pool、接続終了、transaction contextを管理�
 
 ### CLI
 
-CLIは同じDishka provider群からapplication service、repository、transaction管理を解決し、独自のsession発行実装を持たない。session IDを表示するコマンドは標準出力へ一度だけ書き、loggerを通さない。監査記録はsession発行イベント、操作者、user、時刻を記録するが、session ID/hashを含めない。CLIのDB初期化やmigration適用と、アプリの通常起動を混同しない。
+CLIは同じDishka provider群からapplication service、repository、transaction管理を解決し、独自のsession発行実装を持たない。session IDを表示するコマンドは標準出力へ一度だけ書き、loggerを通さない。監査記録はsession発行イベント、操作者、user、時刻を記録するが、session ID/hashを含めない。手動のDB初期化とアプリの通常起動を混同しない。
 
 ## 主要処理フローとtransaction境界
 
@@ -177,7 +178,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 設定は`pydantic-settings`で`docs/operations.md`に定義された環境変数だけを読む。必須値の欠落・形式エラーは環境変数名のみを報告し、Pydanticの例外本文や入力値をそのまま表示しない。`.env`ファイルは読み込まない。`DATABASE_PASSWORD`は`SecretStr`として扱う。
 
-PR 01で固定する直接依存のバージョンは`pyproject.toml`に完全一致で記載する。FastAPIはHTTP framework、Dishkaは設計で決めたscope付きDI、`pydantic-settings`は環境変数の型検証、UvicornはASGI開発サーバーとして採用する。PR 01ではDB driver/ORM、migration、WebAuthn libraryを追加しない。
+直接依存は`pyproject.toml`で互換バージョン範囲を宣言し、`uv.lock`で開発・CI・配布時に使用する解決バージョンを固定する。FastAPIはHTTP framework、Dishkaは設計で決めたscope付きDI、`pydantic-settings`は環境変数の型検証、UvicornはASGI開発サーバーとして採用する。PR 01、02ではDB driver/ORMやWebAuthn libraryを追加しない。
 
 ## 仕様上の未決定事項
 

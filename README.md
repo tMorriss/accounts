@@ -24,14 +24,14 @@
 
 ## 現在の状態
 
-PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。DB接続や認証APIはまだない。
+PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加する。DB接続や認証APIはまだない。
 
 ## ローカル起動（開発用）
 
-Python 3.15以上とpipを用意し、リポジトリのルートで依存関係をインストールする。
+Python 3.15以上と、`pyproject.toml`で固定したuvを用意する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
 
 ```powershell
-python -m pip install -e .
+uv sync --locked
 ```
 
 アプリは`docs/operations.md`で定義した必須環境変数がそろっていることを起動時に検査する。以下はローカル起動のためのダミー設定であり、DBには接続しない。`DATABASE_PASSWORD`には開発環境だけで使う値を設定する。
@@ -45,7 +45,7 @@ $env:DATABASE_PASSWORD = 'development-only'
 $env:WEBAUTHN_RP_ID = 'localhost'
 $env:WEBAUTHN_ORIGIN = 'https://localhost'
 $env:LOG_LEVEL = 'INFO'
-python -m uvicorn accounts.main:app --app-dir src --reload
+uv run --locked uvicorn accounts.main:app --app-dir src --reload
 ```
 
 不足・不正な設定がある場合は変数名だけを表示する。設定値や環境変数の一覧はログへ出さない。実運用では`DATABASE_PASSWORD`をsecret注入機構から渡す。
@@ -55,9 +55,15 @@ python -m uvicorn accounts.main:app --app-dir src --reload
 `uv`でlint依存を含む開発環境を作成し、Ruffでlintとformatを確認する。
 
 ```powershell
-uv sync --group lint
-uv run ruff check .
-uv run ruff format --check .
+uv sync --locked --group lint
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 ```
+
+依存範囲を変更したとき、または依存を意図的に更新するときは`uv lock`（全依存の更新は`uv lock --upgrade`）で`uv.lock`を更新し、差分を確認する。
+
+## DB初期化
+
+4テーブルの初期DDLは[database/initial_schema.sql](database/initial_schema.sql)、適用手順は[運用・デプロイ](docs/operations.md#db初期スキーマ)を参照する。
 
 GitHub Actionsの`CI` workflowはpull requestと手動実行で同じRuff確認を行う。

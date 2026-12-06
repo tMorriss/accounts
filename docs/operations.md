@@ -32,10 +32,28 @@
 1. DNS、HTTPS、RP ID、originを確定する。公開ホスト名が変わると既存credentialを使えなくなる可能性がある。
 2. MariaDBを起動し、最小権限のアプリ用DBユーザーを作成する。
 3. デプロイ環境に環境変数とDB secretを注入する。
-4. migrationを適用する。
+4. 空のアプリ用databaseに[`database/initial_schema.sql`](../database/initial_schema.sql)を適用する。手順は次の節を参照する。
 5. 管理CLIで唯一のuserを作成する。
 6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-session` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
 7. 管理画面からcredentialを追加し、その後はパスキーでログインする。
+
+## DB初期スキーマ
+
+初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。Linux上で、`DATABASE_NAME`に設定したアプリ用databaseへsudo経由で接続する。
+
+```sh
+sudo mariadb "$DATABASE_NAME"
+```
+
+接続後、MariaDBプロンプトで次を実行する。
+
+```sql
+SOURCE database/initial_schema.sql;
+```
+
+このSQLは`CREATE TABLE`のみを行い、既存テーブルへ繰り返し適用するものではない。アプリケーション起動時に自動実行しない。初期化前に対象databaseが空であることを確認する。
+
+スキーマ適用版の自動記録や自動downgradeは行わない。将来、稼働中databaseのスキーマを変更するときは、適用SQL、バックアップ、復旧手順を明記し、対象databaseと影響を確認して手動適用する。
 
 ## 運用コマンドの要件
 
