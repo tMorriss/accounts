@@ -1,0 +1,23 @@
+name: uv環境を準備
+description: uvをセットアップし、指定した依存グループを同期します。
+
+inputs:
+  dependency-group:
+    description: 同期する開発依存グループ
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: uvをセットアップ
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: 0.13.13
+        enable-cache: true
+        cache-dependency-glob: |
+          pyproject.toml
+          uv.lock
+
+    - name: 依存をインストール
+      shell: bash
+      run: uv sync --locked --group "${{ inputs.dependency-group }}"

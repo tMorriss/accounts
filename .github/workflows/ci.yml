@@ -19,20 +19,33 @@ jobs:
       - name: ソースを取得
         uses: actions/checkout@v7.0.1
 
-      - name: uvをセットアップ
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: uvとlint依存を準備
+        uses: ./.github/actions/setup-uv
         with:
-          version: 0.13.10
-          enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            uv.lock
-
-      - name: lint依存をインストール
-        run: uv sync --locked --only-group lint
+          dependency-group: lint
 
       - name: Ruffでlint
         run: uv run --no-sync ruff check .
 
       - name: Ruffのformatを確認
         run: uv run --no-sync ruff format --check .
+
+  unittest:
+    name: unittest
+    runs-on: ubuntu-latest
+    steps:
+      - name: ソースを取得
+        uses: actions/checkout@v7.0.1
+
+      - name: uvとUT依存を準備
+        uses: ./.github/actions/setup-uv
+        with:
+          dependency-group: test
+
+      - name: UTと100%分岐カバレッジを確認
+        run: uv run --no-sync pytest
+
+      - name: Upload coverage reports to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}

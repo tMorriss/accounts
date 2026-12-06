@@ -30,7 +30,7 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 
 ## Cookie
 
-- `__Secure-session` CookieにはCSPRNGが生成したsession IDだけを格納する。
+- `__Secure-auth` CookieにはCSPRNGが生成したsession IDだけを格納する。
 - `Secure; HttpOnly; SameSite=Lax; Path=/`を必須とする。`COOKIE_DOMAIN`設定時はその値をDomain属性に設定する。
 - Cookie名は`__Secure-`接頭辞を使う。`__Host-`はDomain属性を許さないため使用しない。
 - CookieのMax-Ageは絶対期限を反映し、DBでもセッションの絶対期限を検証する。

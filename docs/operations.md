@@ -20,12 +20,14 @@
 | `DATABASE_USER` | いいえ | 接続ユーザー |
 | `DATABASE_PASSWORD` | はい | DB接続パスワード |
 | `WEBAUTHN_RP_ID` | いいえ | WebAuthn RP ID |
-| `WEBAUTHN_ORIGIN` | いいえ | 許可する完全一致origin |
+| `WEBAUTHN_ORIGINS` | いいえ | 許可する完全一致originのカンマ区切り一覧 |
 | `COOKIE_DOMAIN` | いいえ | 任意。未設定ならhost-only、設定時はCookieを共有するregistrable親ドメイン。Public Suffix不可 |
 | `SESSION_ABSOLUTE_TTL_SECONDS` | いいえ | 初期値2592000秒（30日） |
 | `LOG_LEVEL` | いいえ | ログレベル |
 
 実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、Podman secret相当の仕組みが利用可能ならsecret mountを優先し、アプリの設定層で安全に読み込む方式を検討する。
+
+アプリケーションは`WEBAUTHN_RP_ID`、`WEBAUTHN_ORIGINS`、`COOKIE_DOMAIN`のhost名や相互の整合性を検証しない。運用者が公開hostに合う値を設定し、`WEBAUTHN_ORIGINS`にはカンマ区切りで許可するHTTPS originを列挙する。`COOKIE_DOMAIN`にはPublic Suffixではないregistrable domainを指定する。`COOKIE_DOMAIN`未設定時はhost-only cookieを使う。
 
 ## 初回セットアップ
 
@@ -34,7 +36,7 @@
 3. デプロイ環境に環境変数とDB secretを注入する。
 4. 空のアプリ用databaseに[`database/initial_schema.sql`](../database/initial_schema.sql)を適用する。手順は次の節を参照する。
 5. 管理CLIで唯一のuserを作成する。
-6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-session` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
+6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-auth` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
 7. 管理画面からcredentialを追加し、その後はパスキーでログインする。
 
 ## DB初期スキーマ

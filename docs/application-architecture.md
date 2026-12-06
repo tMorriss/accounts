@@ -47,7 +47,7 @@ src/accounts/
       credentials.py              # /api/credentials/*
       sessions.py                 # /api/sessions、/api/logout
     security/
-      cookies.py                  # __Secure-session発行・消去
+      cookies.py                  # __Secure-auth発行・消去
       csrf.py                     # 状態変更要求のOrigin検証
       headers.py                  # Accept-CH等の応答header
     schemas.py                    # API request/response schema
@@ -87,7 +87,7 @@ Dishka `APP` scopeには設定、DB engine/pool等のアプリケーション寿
 
 FastAPI handlerはDishkaの`FromDishka`と`@inject`（または同integrationのroute機能）でserviceを受け取る。CookieやheaderなどFastAPI固有の値を読む認証dependencyは`web/dependencies.py`に置き、必要なserviceはDishkaから注入する。DishkaのFastAPI integrationにある`FastapiProvider`、`setup_dishka`、scope終了時のcontainer closeを使ってrequest/applicationの寿命を接続する。CLIは同じprovider定義からasync containerを構築し、各commandの実行中に短命scopeを開いて同じapplication serviceを解決する。
 
-`lifespan.py`でcontainerとDB pool等の資源を起動・終了する。設定は`config.py`が環境から読み、起動時に必須値、origin、RP ID、session TTL、任意の`COOKIE_DOMAIN`を検証する。設定オブジェクトやDB接続情報をログへ出さない。
+`lifespan.py`でcontainerとDB pool等の資源を起動・終了する。設定は`config.py`が環境から読み、必須値とsession TTLを検証する。RP ID、origin、任意の`COOKIE_DOMAIN`のhost名や相互の整合性はアプリケーションで検証せず、運用者が設定時に確認する。設定オブジェクトやDB接続情報をログへ出さない。
 
 ### Web境界
 
@@ -107,7 +107,7 @@ database moduleはasync接続pool、接続終了、transaction contextを管理�
 
 `py_webauthn_adapter.py`だけが`py_webauthn`のoption/credential型を知る。application serviceへは内部DTOと正規化された検証結果を返し、例外詳細をそのまま上位へ渡さない。ライブラリの公開関数が同期処理である場合、同期検証をworker thread等へ隔離する方式を実装時に確認し、I/Oを同期化しない。
 
-`session_ids.py`は256 bit以上のCSPRNG値をbase64urlへ変換し、検証用SHA-256 hashを作る。平文IDは発行処理とHTTP cookie/CLIの一度限りの出力境界でのみ扱い、DB・ログ・DTOの不用意な表現文字列に含めない。
+`session_ids.py`ではCSPRNGが生成した生の32 byteを`raw_session_id`、paddingなしBase64URL文字列を`session_id`と呼ぶ。Cookieに入れるのは`session_id`であり、hash化時はこの文字列をASCII bytesの`encoded`にしてデコードし、`raw_session_id`から検証用SHA-256 hashを作る。平文IDは発行処理とHTTP cookie/CLIの一度限りの出力境界でのみ扱い、DB・ログ・DTOの不用意な表現文字列に含めない。
 
 `client_metadata.py`は許可されたUser-Agent/UA-CH headerと信頼できる接続情報からsession作成時の表示用metadataを抽出する。転送headerの信頼proxy設定を一元化し、metadataを認証・認可へ渡さない。
 
@@ -188,7 +188,6 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 - MariaDBの採用バージョンとPython async driver/ORMの組合せ
 - APIの最終status code、error code、request/response schema
 - user名の正規化・重複時のCLI動作とcredential表示名の入力規則
-- `COOKIE_DOMAIN`のPublic Suffix判定に使う方式と更新運用
 - proxyの信頼CIDRと転送headerの設定方法
 - challenge完了のlocking read/isolationに関する対象MariaDBでの具体的なSQL手順
 

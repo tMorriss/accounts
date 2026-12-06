@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -20,7 +20,10 @@ class Settings(BaseSettings):
     database_user: str = Field(validation_alias='DATABASE_USER', min_length=1)
     database_password: SecretStr = Field(validation_alias='DATABASE_PASSWORD', min_length=1)
     webauthn_rp_id: str = Field(validation_alias='WEBAUTHN_RP_ID', min_length=1)
-    webauthn_origin: str = Field(validation_alias='WEBAUTHN_ORIGIN', min_length=1)
+    webauthn_origins: Annotated[list[str], NoDecode] = Field(
+        validation_alias='WEBAUTHN_ORIGINS',
+        min_length=1,
+    )
     cookie_domain: str | None = Field(default=None, validation_alias='COOKIE_DOMAIN')
     session_absolute_ttl_seconds: int = Field(
         default=2_592_000,
@@ -30,6 +33,13 @@ class Settings(BaseSettings):
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] = Field(
         validation_alias='LOG_LEVEL',
     )
+
+    @field_validator('webauthn_origins', mode='before')
+    @classmethod
+    def split_webauthn_origins(cls, value: str | list[str]) -> list[str]:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(',') if origin.strip()]
+        return value
 
 
 def load_settings() -> Settings:
