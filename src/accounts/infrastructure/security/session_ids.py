@@ -19,7 +19,7 @@ def hash_session_id(session_id: str) -> bytes:
     try:
         encoded = session_id.encode('ascii')
         raw_session_id = base64.b64decode(encoded + b'=', altchars=b'-_', validate=True)
-    except (UnicodeEncodeError, binascii.Error):
+    except UnicodeEncodeError, binascii.Error:
         raise ValueError('session IDが不正です') from None
     if len(raw_session_id) != 32 or _encode_session_id(raw_session_id) != session_id:
         raise ValueError('session IDが不正です')

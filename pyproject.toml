@@ -46,7 +46,7 @@ quote-style = "single"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--cov=accounts", "--cov-branch", "--cov-fail-under=100"]
+addopts = ["--cov=accounts", "--cov-branch", "--cov-fail-under=100", "--cov-report=xml"]
 
 [tool.coverage.report]
 show_missing = true

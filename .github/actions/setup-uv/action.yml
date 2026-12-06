@@ -20,4 +20,4 @@ runs:
 
     - name: 依存をインストール
       shell: bash
-      run: uv sync --locked --only-group "${{ inputs.dependency-group }}"
+      run: uv sync --locked --group "${{ inputs.dependency-group }}"
