@@ -38,11 +38,12 @@ def test_clear_auth_cookie_uses_matching_scope_and_security_attributes() -> None
     cookie = response.headers['set-cookie']
     parsed_cookie = SimpleCookie()
     parsed_cookie.load(cookie)
-    assert parsed_cookie[SESSION_COOKIE_NAME].value == ''
-    assert 'Max-Age=0' in cookie
-    assert 'expires=' in cookie.lower()
-    assert 'Path=/' in cookie
-    assert 'Domain=example.test' in cookie
-    assert 'Secure' in cookie
-    assert 'HttpOnly' in cookie
-    assert 'SameSite=lax' in cookie
+    auth_cookie = parsed_cookie[SESSION_COOKIE_NAME]
+    assert auth_cookie.value == ''
+    assert auth_cookie['max-age'] == '0'
+    assert auth_cookie['expires']
+    assert auth_cookie['path'] == '/'
+    assert auth_cookie['domain'] == 'example.test'
+    assert auth_cookie['secure']
+    assert auth_cookie['httponly']
+    assert auth_cookie['samesite'] == 'lax'
