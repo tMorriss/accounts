@@ -4,13 +4,13 @@ Revision ID: 0001_initial_schema
 Revises:
 Create Date: 2026-12-05
 """
+
 from __future__ import annotations
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import mysql
 from sqlalchemy.sql.elements import quoted_name
-
 
 revision = '0001_initial_schema'
 down_revision = None
@@ -84,7 +84,9 @@ def upgrade() -> None:
         sa.Column('created_at', mysql.BIGINT(unsigned=True), nullable=False),
         sa.Column('expires_at', mysql.BIGINT(unsigned=True), nullable=False),
         sa.CheckConstraint("ceremony_type IN ('authentication', 'registration')", name='ck_challenge_ceremony_type'),
-        sa.ForeignKeyConstraint(['session_id_hash'], ['session.session_id_hash'], name='fk_challenge_session_id_hash_session', ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(
+            ['session_id_hash'], ['session.session_id_hash'], name='fk_challenge_session_id_hash_session', ondelete='CASCADE'
+        ),
         sa.ForeignKeyConstraint(['user_id'], ['user.user_id'], name='fk_challenge_user_id_user', ondelete='RESTRICT'),
         sa.PrimaryKeyConstraint('challenge_id', name='pk_challenge'),
         sa.UniqueConstraint('challenge_value', name='uq_challenge_challenge_value'),
