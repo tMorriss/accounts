@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import pytest
+
+from accounts import config
+
+VALID_ENVIRONMENT = {
+    'DATABASE_HOST': 'localhost',
+    'DATABASE_PORT': '3306',
+    'DATABASE_NAME': 'accounts',
+    'DATABASE_USER': 'accounts',
+    'DATABASE_PASSWORD': 'test-only',
+    'WEBAUTHN_RP_ID': 'localhost',
+    'WEBAUTHN_ORIGINS': 'https://localhost',
+    'LOG_LEVEL': 'INFO',
+}
+
+
+def set_valid_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in VALID_ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_load_settings_splits_and_trims_comma_separated_origins(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_valid_environment(monkeypatch)
+    monkeypatch.setenv('WEBAUTHN_ORIGINS', ' https://one.example, ,https://two.example, ')
+
+    settings = config.load_settings()
+
+    assert settings.webauthn_origins == ['https://one.example', 'https://two.example']
+    assert settings.session_absolute_ttl_seconds == 2_592_000
+    assert settings.cookie_domain is None
+
+
+def test_split_webauthn_origins_preserves_a_list() -> None:
+    origins = ['https://one.example', 'https://two.example']
+
+    assert config.Settings.split_webauthn_origins(origins) is origins
+
+
+def test_load_settings_rejects_empty_origins_without_showing_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_valid_environment(monkeypatch)
+    monkeypatch.setenv('WEBAUTHN_ORIGINS', ' , , ')
+
+    with pytest.raises(RuntimeError) as error:
+        config.load_settings()
+
+    assert 'webauthn_origins' in str(error.value)
+    assert 'test-only' not in str(error.value)
+
+
+def test_load_settings_reports_missing_fields_by_name_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (*VALID_ENVIRONMENT, 'SESSION_ABSOLUTE_TTL_SECONDS', 'COOKIE_DOMAIN'):
+        monkeypatch.delenv(name, raising=False)
+
+    with pytest.raises(RuntimeError) as error:
+        config.load_settings()
+
+    assert 'DATABASE_PASSWORD' in str(error.value)
+    assert 'WEBAUTHN_ORIGINS' in str(error.value)
+    assert '設定値' not in str(error.value)
+
+
+def test_load_settings_handles_validation_error_without_locations(monkeypatch: pytest.MonkeyPatch) -> None:
+    class EmptyLocationError(Exception):
+        def errors(self) -> list[dict[str, object]]:
+            return [{}]
+
+    def raise_validation_error() -> None:
+        raise EmptyLocationError()
+
+    monkeypatch.setattr(config, 'Settings', raise_validation_error)
+    monkeypatch.setattr(config, 'ValidationError', EmptyLocationError)
+
+    with pytest.raises(RuntimeError, match='設定項目を確認してください'):
+        config.load_settings()
