@@ -30,8 +30,8 @@ jobs:
       - name: Ruffのformatを確認
         run: uv run --no-sync ruff format --check .
 
-  test:
-    name: UT・カバレッジ
+  unittest:
+    name: unittest
     runs-on: ubuntu-latest
     steps:
       - name: ソースを取得
