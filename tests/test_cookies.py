@@ -12,14 +12,16 @@ def test_set_auth_cookie_has_required_attributes_and_host_only_scope() -> None:
 
     set_auth_cookie(response, 'random-session-id', max_age_seconds=2_592_000, cookie_domain=None)
 
-    cookie = response.headers['set-cookie']
-    assert cookie.startswith(f'{SESSION_COOKIE_NAME}=random-session-id;')
-    assert 'Max-Age=2592000' in cookie
-    assert 'Path=/' in cookie
-    assert 'Secure' in cookie
-    assert 'HttpOnly' in cookie
-    assert 'SameSite=lax' in cookie
-    assert 'Domain=' not in cookie
+    parsed_cookie = SimpleCookie()
+    parsed_cookie.load(response.headers['set-cookie'])
+    auth_cookie = parsed_cookie[SESSION_COOKIE_NAME]
+    assert auth_cookie.value == 'random-session-id'
+    assert auth_cookie['max-age'] == '2592000'
+    assert auth_cookie['path'] == '/'
+    assert auth_cookie['secure']
+    assert auth_cookie['httponly']
+    assert auth_cookie['samesite'] == 'lax'
+    assert auth_cookie['domain'] == ''
 
 
 def test_set_auth_cookie_uses_configured_domain() -> None:
@@ -27,7 +29,9 @@ def test_set_auth_cookie_uses_configured_domain() -> None:
 
     set_auth_cookie(response, 'random-session-id', max_age_seconds=60, cookie_domain='example.test')
 
-    assert 'Domain=example.test' in response.headers['set-cookie']
+    parsed_cookie = SimpleCookie()
+    parsed_cookie.load(response.headers['set-cookie'])
+    assert parsed_cookie[SESSION_COOKIE_NAME]['domain'] == 'example.test'
 
 
 def test_clear_auth_cookie_uses_matching_scope_and_security_attributes() -> None:
