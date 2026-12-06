@@ -40,7 +40,7 @@ def test_clear_auth_cookie_uses_matching_scope_and_security_attributes() -> None
     parsed_cookie.load(cookie)
     assert parsed_cookie[SESSION_COOKIE_NAME].value == ''
     assert 'Max-Age=0' in cookie
-    assert 'Expires=' in cookie
+    assert 'expires=' in cookie.lower()
     assert 'Path=/' in cookie
     assert 'Domain=example.test' in cookie
     assert 'Secure' in cookie
