@@ -39,9 +39,9 @@
 - 明示的なログアウトは現在のセッションをサーバー側で失効し、Cookieも消去する。
 - セッションは発行から30日で失効する。期限はサーバー側で強制する。無操作による期限切れは設けない。
 - 新しいセッション発行時に期限切れsession rowを削除する。別途の定期バッチは設けず、認証時に期限判定とDB行削除を分けて扱う。
-- セッションCookie名は`__Secure-session`とし、`Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/`を付ける。
+- セッションCookie名は`__Secure-auth`とし、`Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/`を付ける。
 - `COOKIE_DOMAIN`環境変数が未設定ならhost-only cookieとして発行元ホストだけに送る。設定されていれば`Domain`属性にその値を設定し、対象の親ドメインとそのサブドメインに送る。
-- `COOKIE_DOMAIN`にはアプリのホストと同じか、その親にあたるregistrable domainを指定する。`.com`や`.co.jp`などのTLD/Public Suffixは指定しない。設定値はアプリのホストと整合することを起動時に検証する。
+- `COOKIE_DOMAIN`にはアプリのホストと同じか、その親にあたるregistrable domainを指定する。`.com`や`.co.jp`などのTLD/Public Suffixは指定しない。RP ID、origin、cookie domainの整合性は運用者が設定時に確認し、アプリケーションはhost名の妥当性や相互の整合性を検証しない。
 - DBにセッションIDそのものを保存せず、ハッシュを保存する。CookieにはセッションIDだけを入れる。
 - WebAuthn login時のUser-Agent、受信したUA-CH（Full-Version-ListとPlatform-Versionを含む）、信頼済みproxyから得た発行元IPをsession rowに保存する。CLI発行sessionでは未取得値をNULLにする。
 - User-AgentとUA-CHはクライアントが偽装可能な表示用メタデータとし、認証・認可には使わない。session rowが削除されるとき同時に削除する。

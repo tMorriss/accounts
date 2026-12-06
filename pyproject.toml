@@ -17,13 +17,18 @@ dependencies = [
 
 [dependency-groups]
 lint = ["ruff>=0.17,<0.18"]
+test = [
+    "coverage==7.18.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/accounts"]
 
 [tool.uv]
 package = true
-required-version = "==0.13.10"
+required-version = ">=0.13.13,<0.14.0"
 
 [tool.ruff]
 line-length = 140
@@ -38,4 +43,11 @@ inline-quotes = "single"
 
 [tool.ruff.format]
 quote-style = "single"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--cov=accounts", "--cov-branch", "--cov-fail-under=100"]
+
+[tool.coverage.report]
+show_missing = true
 

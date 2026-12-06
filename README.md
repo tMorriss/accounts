@@ -24,11 +24,11 @@
 
 ## 現在の状態
 
-PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加する。DB接続や認証APIはまだない。
+PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。DB接続や認証APIはまだない。
 
 ## ローカル起動（開発用）
 
-Python 3.15以上と、`pyproject.toml`で固定したuvを用意する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
+Python 3.15以上と、`pyproject.toml`の`required-version`を満たすuvを用意する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
 
 ```powershell
 uv sync --locked
@@ -43,7 +43,7 @@ $env:DATABASE_NAME = 'accounts'
 $env:DATABASE_USER = 'accounts'
 $env:DATABASE_PASSWORD = 'development-only'
 $env:WEBAUTHN_RP_ID = 'localhost'
-$env:WEBAUTHN_ORIGIN = 'https://localhost'
+$env:WEBAUTHN_ORIGINS = 'https://localhost,https://accounts.localhost'
 $env:LOG_LEVEL = 'INFO'
 uv run --locked uvicorn accounts.main:app --app-dir src --reload
 ```
@@ -60,10 +60,19 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
+## UT
+
+UTはpytestで実行し、`accounts`全体の分岐カバレッジ100%を必須にする。
+
+```powershell
+uv sync --locked --group test
+uv run --locked pytest
+```
+
 依存範囲を変更したとき、または依存を意図的に更新するときは`uv lock`（全依存の更新は`uv lock --upgrade`）で`uv.lock`を更新し、差分を確認する。
 
 ## DB初期化
 
 4テーブルの初期DDLは[database/initial_schema.sql](database/initial_schema.sql)、適用手順は[運用・デプロイ](docs/operations.md#db初期スキーマ)を参照する。
 
-GitHub Actionsの`CI` workflowはpull requestと手動実行で同じRuff確認を行う。
+GitHub Actionsの`CI` workflowはpull requestと手動実行でRuffとUTを実行し、`accounts`の分岐カバレッジ100%を確認する。

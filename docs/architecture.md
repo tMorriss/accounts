@@ -13,7 +13,7 @@ FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセス�
 ## WebAuthn設定
 
 - `WEBAUTHN_RP_ID`: 公開ホスト名（例示値を設定ファイルに実値として置かない）。
-- `WEBAUTHN_ORIGIN`: HTTPSの正確なorigin。scheme、hostname、必要時のportを含む。
+- `WEBAUTHN_ORIGINS`: 許可するHTTPS originのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。
 - `Accept-CH` response headerで`Sec-CH-UA-Full-Version-List`と`Sec-CH-UA-Platform-Version`を要求する。ブラウザーはhintを送らない場合がある。
 - `userVerification`: `required`を初期方針とする。
 - credential作成時はdiscoverable credentialを必須にし、credentialのユーザー検証を要求する。
@@ -42,7 +42,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 1. 管理者がCLIでuserを作成する。
 2. CLIが通常sessionと同じ形式の256 bit以上のsession IDを生成し、DBにhash、user、発行時刻、有効期限を保存する。
 3. CLIはsession IDを一度だけ標準出力する。IDをログやシェル履歴へ残さない。CLI実行はWebAuthnを迂回する強い管理権限として扱い、実行者と対象userを監査記録する。
-4. 管理者はCLIが表示したCookie値を、アプリのHTTPSホストに対する`__Secure-session` Cookieとして安全にブラウザーへ設定する。属性は通常と同じ`Secure; HttpOnly; SameSite=Lax; Path=/`とし、`COOKIE_DOMAIN`が設定されていれば同じDomain値を付ける。
+4. 管理者はCLIが表示したCookie値を、アプリのHTTPSホストに対する`__Secure-auth` Cookieとして安全にブラウザーへ設定する。属性は通常と同じ`Secure; HttpOnly; SameSite=Lax; Path=/`とし、`COOKIE_DOMAIN`が設定されていれば同じDomain値を付ける。
 5. そのsessionで管理画面を開き、通常のcredential追加フローから最初のパスキーを登録する。
 
 全credentialを失った場合もCLIで通常sessionを新規発行し、同じ方法で管理画面へ入りcredentialを追加する。専用の登録token、bootstrap用DB列、setup endpointは作らない。
