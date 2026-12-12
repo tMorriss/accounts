@@ -20,7 +20,7 @@
 | `DATABASE_USER` | いいえ | 接続ユーザー |
 | `DATABASE_PASSWORD` | はい | DB接続パスワード |
 | `WEBAUTHN_RP_ID` | いいえ | WebAuthn RP ID |
-| `WEBAUTHN_ORIGINS` | いいえ | 許可する完全一致originのカンマ区切り一覧 |
+| `WEBAUTHN_ORIGINS` | いいえ | WebAuthnと状態変更APIで許可するHTTPS originのカンマ区切り一覧。各originを完全一致で照合する |
 | `COOKIE_DOMAIN` | いいえ | 任意。未設定ならhost-only、設定時はCookieを共有するregistrable親ドメイン。Public Suffix不可 |
 | `SESSION_ABSOLUTE_TTL_SECONDS` | いいえ | 初期値2592000秒（30日） |
 | `LOG_LEVEL` | いいえ | ログレベル |

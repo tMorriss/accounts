@@ -59,7 +59,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 
 ## ブラウザー攻撃への対策
 
-- cookie認証の状態変更操作にCSRF対策を適用する。SameSite属性だけに依存せず、CSRF tokenまたは厳密なOrigin検査を組み合わせる。
+- cookie認証の状態変更操作には、SameSite属性と送信元のOrigin検査を組み合わせる。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`に明示したHTTPS originと完全一致する要求を許可する。送信先と異なるoriginも、許可一覧にあれば通す。
 - HTMLへ値を挿入するときは適切にエスケープする。CSP等のセキュリティヘッダーを設定する。
 - challengeをDB上で一回使用後に消費し、ログイン・登録再送でリプレイできないようにする。
 - authentication、credential登録にレート制限を設ける。単一利用者であってもインターネット公開のため適用する。

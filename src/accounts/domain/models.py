@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from uuid import UUID
+
+
+@dataclass(frozen=True, slots=True)
+class Session:
+    session_handle: UUID
+    user_id: UUID
+    session_id_hash: bytes = field(repr=False)
+    created_at: int
+    expires_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class SessionClientMetadata:
+    user_agent: str | None = None
+    sec_ch_ua: str | None = None
+    sec_ch_ua_mobile: str | None = None
+    sec_ch_ua_platform: str | None = None
+    sec_ch_ua_full_version_list: str | None = None
+    sec_ch_ua_platform_version: str | None = None
+    sec_ch_ua_full_version: str | None = None
+    ip_address: bytes | None = None

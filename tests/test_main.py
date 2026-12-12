@@ -2,10 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from asyncmy.pool import Pool
+from dishka.exceptions import NoFactoryError
 
+from accounts.application.services.sessions import SessionService
 from accounts.config import Settings
+from accounts.domain.session_id import SessionId
+from accounts.infrastructure import database
+from accounts.infrastructure.di import ApplicationProvider
 
 
 def set_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -29,10 +36,11 @@ def main_module(monkeypatch: pytest.MonkeyPatch):
     return importlib.import_module('accounts.main')
 
 
-def test_application_provider_returns_configured_settings(main_module: object) -> None:
+def test_application_provider_returns_configured_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_environment(monkeypatch)
     settings = Settings()
 
-    provider = main_module.ApplicationProvider(settings)
+    provider = ApplicationProvider(settings)
 
     assert provider.get_settings() is settings
 
@@ -57,6 +65,27 @@ def test_create_app_loads_settings_when_none_is_supplied(monkeypatch: pytest.Mon
     asyncio.run(app.state.dishka_container.close())
 
 
+def test_app_resolves_session_service_and_keeps_pool_private(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
+    pool = MagicMock(wait_closed=AsyncMock())
+    monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
+    app = main_module.create_app(Settings())
+
+    async def exercise_lifespan() -> None:
+        async with app.router.lifespan_context(app):
+            container = app.state.dishka_container
+            service = await container.get(SessionService)
+            assert isinstance(service, SessionService)
+            assert await container.get(type[SessionId]) is SessionId
+            with pytest.raises(NoFactoryError):
+                await container.get(Pool)
+
+    asyncio.run(exercise_lifespan())
+
+    pool.acquire.assert_not_called()
+    pool.close.assert_called_once()
+    pool.wait_closed.assert_awaited_once()
+
+
 def test_lifespan_closes_container_after_success_and_exception(main_module: object) -> None:
     app = main_module.create_app(Settings())
 
@@ -64,7 +93,7 @@ def test_lifespan_closes_container_after_success_and_exception(main_module: obje
         closed = 0
 
         async def get(self, dependency: object) -> None:
-            assert dependency is main_module.Pool
+            assert dependency is database.Database
 
         async def close(self) -> None:
             self.closed += 1

@@ -5,10 +5,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import pytest
-from dishka import Provider, Scope, make_async_container, provide
+from dishka import make_async_container
 
 from accounts.config import Settings
 from accounts.infrastructure import database
+from accounts.infrastructure.di import ApplicationProvider, DatabaseProvider
 
 
 def make_settings() -> Settings:
@@ -44,17 +45,12 @@ def test_database_provider_creates_and_closes_pool(monkeypatch: pytest.MonkeyPat
         calls.append(kwargs)
         return pool
 
-    class SettingsProvider(Provider):
-        @provide(scope=Scope.APP)
-        def get_settings(self) -> Settings:
-            return settings
-
     monkeypatch.setattr(database, 'create_pool', create_pool)
-    container = make_async_container(SettingsProvider(), database.DatabaseProvider())
+    container = make_async_container(ApplicationProvider(settings), DatabaseProvider())
 
     async def exercise() -> None:
-        resolved_pool = await container.get(database.Pool)
-        assert resolved_pool is pool
+        resolved_database = await container.get(database.Database)
+        assert isinstance(resolved_database, database.Database)
         await container.close()
 
     asyncio.run(exercise())
@@ -107,8 +103,10 @@ def test_transaction_commits_on_success() -> None:
         def acquire(self):
             return acquire()
 
+    db = database.Database(PoolStub())
+
     async def exercise() -> None:
-        async with database.transaction(PoolStub()) as active_connection:
+        async with db.transaction() as active_connection:
             assert active_connection is connection
 
     asyncio.run(exercise())
@@ -149,9 +147,11 @@ def test_transaction_rolls_back_and_releases_on_exception() -> None:
         def acquire(self):
             return acquire()
 
+    db = database.Database(PoolStub())
+
     async def exercise() -> None:
         with pytest.raises(ValueError, match='operation failed'):
-            async with database.transaction(PoolStub()):
+            async with db.transaction():
                 raise ValueError('operation failed')
 
     asyncio.run(exercise())

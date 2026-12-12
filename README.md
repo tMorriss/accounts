@@ -24,7 +24,7 @@
 
 ## 現在の状態
 
-PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolの起動・終了を追加する。repositoryと認証APIはまだない。
+PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolを追加し、PR 05でsessionの発行・認可・失効と、HTTPの共通認証・CSRF依存を追加した。管理CLIと認証APIは後続PRで追加する。
 
 ## ローカル起動（開発用）
 
@@ -34,7 +34,7 @@ Python 3.15以上と、`pyproject.toml`の`required-version`を満たすuvを用
 uv sync --locked
 ```
 
-アプリは`docs/operations.md`で定義した必須環境変数がそろっていることを起動時に検査する。以下はローカル起動のためのダミー設定であり、DBには接続しない。`DATABASE_PASSWORD`には開発環境だけで使う値を設定する。
+アプリは起動時に必須環境変数を検査し、MariaDBに接続する。[DB初期化](#db初期化)を済ませ、以下の例を開発用DBに合わせて設定する。`DATABASE_PASSWORD`には開発環境だけで使う値を設定する。
 
 ```powershell
 $env:DATABASE_HOST = 'localhost'
