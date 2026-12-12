@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+from asyncmy.connection import Connection
+
+from accounts.application.ports import SessionRepository
+from accounts.domain.models import Session, SessionClientMetadata
+from accounts.infrastructure.database import Database
+
+
+class MariaDBSessionRepository(SessionRepository):
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    async def delete_expired(self, now: int) -> None:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute('DELETE FROM `session` WHERE `expires_at` <= %s', (now,))
+
+    async def insert(self, session: Session, metadata: SessionClientMetadata) -> None:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                """
+                INSERT INTO `session` (
+                    `session_handle`, `session_id_hash`, `user_id`, `created_at`, `expires_at`,
+                    `user_agent`, `sec_ch_ua`, `sec_ch_ua_mobile`, `sec_ch_ua_platform`,
+                    `sec_ch_ua_full_version_list`, `sec_ch_ua_platform_version`, `sec_ch_ua_full_version`, `ip_address`
+                ) VALUES (UNHEX(%s), UNHEX(%s), UNHEX(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s, UNHEX(%s))
+                """,
+                (
+                    session.session_handle.hex,
+                    session.session_id_hash.hex(),
+                    session.user_id.hex,
+                    session.created_at,
+                    session.expires_at,
+                    metadata.user_agent,
+                    metadata.sec_ch_ua,
+                    metadata.sec_ch_ua_mobile,
+                    metadata.sec_ch_ua_platform,
+                    metadata.sec_ch_ua_full_version_list,
+                    metadata.sec_ch_ua_platform_version,
+                    metadata.sec_ch_ua_full_version,
+                    metadata.ip_address.hex() if metadata.ip_address is not None else None,
+                ),
+            )
+
+    async def find_active(self, session_id_hash: bytes, now: int) -> Session | None:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                """
+                SELECT `session_handle`, `user_id`, `created_at`, `expires_at`
+                FROM `session`
+                WHERE `session_id_hash` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s
+                """,
+                (session_id_hash.hex(), now, now),
+            )
+            row = await cursor.fetchone()
+        if row is None:
+            return None
+        session_handle, user_id, created_at, expires_at = row
+        return Session(UUID(bytes=session_handle), UUID(bytes=user_id), session_id_hash, created_at, expires_at)
+
+    async def delete(self, user_id: UUID, session_handle: UUID) -> bool:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                'DELETE FROM `session` WHERE `user_id` = UNHEX(%s) AND `session_handle` = UNHEX(%s)',
+                (user_id.hex, session_handle.hex),
+            )
+            return cursor.rowcount == 1
+
+    async def delete_all(self, user_id: UUID) -> int:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute('DELETE FROM `session` WHERE `user_id` = UNHEX(%s)', (user_id.hex,))
+            return cursor.rowcount
+
+
+@asynccontextmanager
+async def session_transaction(database: Database) -> AsyncIterator[MariaDBSessionRepository]:
+    async with database.transaction() as connection:
+        yield MariaDBSessionRepository(connection)

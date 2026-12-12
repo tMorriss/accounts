@@ -2,6 +2,8 @@
 
 この計画は、リポジトリの`README.md`、`docs/requirements.md`、`docs/architecture.md`、`docs/application-architecture.md`、`docs/database.md`、`docs/api.md`、`docs/operations.md`および`AGENTS.md`を前提に、レビュー負荷とAIが一度に扱うコンテキストを小さく保つためのPR分割を定める。各PRは独立したチャットで実装し、記載された依存PRが取り込まれてから開始する。
 
+MariaDB接続基盤を実装時のPR 04として先行したため、以下の計画上のPR 04（session永続化・認可）は、READMEと設計書のPR 05にあたる。
+
 ## 全PR共通の指示
 
 各PRのチャットでは、まずこのファイルの共通指示と対象PRの指示を読み、仕様資料と`AGENTS.md`を確認する。依存PRの成果物と作業ツリーも確認してから変更する。
@@ -95,7 +97,7 @@ PR 10は認可済みの空の管理画面シェルと共通フロントエンド
 
 > 共通指示と必読仕様を確認し、PR 04だけを実装してください。MariaDBへのasyncなsession発行・hash検索・期限検証・個別失効・全件失効を実装し、認証済みHTTP処理で使う共通認可依存を用意してください。期限判定は毎回サーバー側で`created_at`/`expires_at`を検証し、`expires_at <= now`を無効にしてください。通常のsession発行時は同一トランザクションで期限切れrowを削除します。無操作期限、アクセスごとの延長、期限切れrowの定期掃除を実装しないでください。接続元IPは直接接続か明示的に信頼したproxyだけから得て、UA/UA-CHは認可に使わないでください。
 
-**完了条件**: DBにはhashのみが保存され、認証共通処理が期限切れ・失効済みCookieを拒否する。状態変更APIが使う共通CSRF依存があり、same-originの厳密なOrigin検証を行う。
+**完了条件**: DBにはhashのみが保存され、認証共通処理が期限切れ・失効済みCookieを拒否する。状態変更APIが使う共通CSRF依存で、送信元のOriginを`WEBAUTHN_ORIGINS`のHTTPS originと完全一致で検証する。
 
 **指示への補足**: 状態変更APIが共有するCSRF依存として、architecture仕様で許容されている厳密なOrigin検証を用意する。接続元IPは直接接続か明示的に信頼したproxyだけから取得する。
 

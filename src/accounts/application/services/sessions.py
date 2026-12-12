@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from time import time
+from uuid import UUID, uuid7
+
+from accounts.application.ports import SessionRepository, SessionTransaction
+from accounts.domain.models import Session, SessionClientMetadata
+from accounts.domain.session_id import SessionId
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedSession:
+    session_id: SessionId = field(repr=False)
+    session: Session
+
+
+class SessionService:
+    def __init__(self, transaction: SessionTransaction, absolute_ttl_seconds: int, session_id_type: type[SessionId]) -> None:
+        self._transaction = transaction
+        self._absolute_ttl_seconds = absolute_ttl_seconds
+        self._session_id_type = session_id_type
+
+    async def issue(self, user_id: UUID, *, metadata: SessionClientMetadata = SessionClientMetadata()) -> IssuedSession:
+        async with self._transaction() as repository:
+            issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
+        return issued
+
+    async def issue_in_transaction(self, repository: SessionRepository, user_id: UUID, *, metadata: SessionClientMetadata) -> IssuedSession:
+        """認証成功処理と同じトランザクション内でセッションを発行できるようにする。"""
+        now = int(time())
+        session_id = self._session_id_type.generate()
+        session = Session(
+            session_handle=uuid7(),
+            user_id=user_id,
+            session_id_hash=session_id.hash(),
+            created_at=now,
+            expires_at=now + self._absolute_ttl_seconds,
+        )
+        await repository.delete_expired(now)
+        await repository.insert(session, metadata)
+        return IssuedSession(session_id, session)
+
+    async def authenticate(self, session_id: SessionId) -> Session | None:
+        session_id_hash = session_id.hash()
+        async with self._transaction() as repository:
+            return await repository.find_active(session_id_hash, int(time()))
+
+    async def revoke(self, user_id: UUID, session_handle: UUID) -> bool:
+        async with self._transaction() as repository:
+            return await repository.delete(user_id, session_handle)
+
+    async def revoke_all(self, user_id: UUID) -> int:
+        async with self._transaction() as repository:
+            return await repository.delete_all(user_id)

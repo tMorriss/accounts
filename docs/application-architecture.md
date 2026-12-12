@@ -27,6 +27,7 @@ src/accounts/
   lifespan.py                     # DB pool等の生成と終了
   domain/
     models.py                     # User、Credential、Session、Challengeの内部表現
+    session_id.py                 # SessionIdの生成・Base64URL変換・hash
     errors.py                     # ユースケース上の例外
     policies.py                   # 固定期限等の純粋な規則
   application/
@@ -65,7 +66,6 @@ src/accounts/
     webauthn/
       py_webauthn_adapter.py       # py_webauthn型との変換・検証
     security/
-      session_ids.py              # CSPRNG ID・hash
       client_metadata.py          # UA/UA-CH/IPのallowlist抽出
     logging.py                    # secretを除外した構造化logging
   templates/
@@ -81,7 +81,7 @@ database/
 
 ### Composition root、Dishka、設定
 
-`main.py`はFastAPI appとDishka async container、routerを組み立てるcomposition rootにする。`infrastructure/di.py`にDishka `Provider`を定義し、application service、repository、DB資源の依存関係を一か所で結ぶ。domain/application層はDishka APIをimportせず、containerの詳細を知らない。
+`main.py`はFastAPI appとDishka async container、routerを組み立てるcomposition rootにする。アプリケーション独自のDishka `Provider`は`infrastructure/di.py`に集め、設定、application service、repository、DB資源の依存関係を一か所で結ぶ。domain/application層はDishka APIをimportせず、containerの詳細を知らない。
 
 Dishka `APP` scopeには設定、DB engine/pool等のアプリケーション寿命資源を置く。HTTP要求ではDishkaのFastAPI integrationが`REQUEST` scopeを管理し、repositoryやrequestに閉じるDB session等を提供する。transactionはHTTP要求全体に暗黙に結び付けず、serviceがユースケースの原子性を明示する。scopeは短命なobjectが長命なobjectを保持しないよう設定する。
 
@@ -93,7 +93,7 @@ FastAPI handlerはDishkaの`FromDishka`と`@inject`（または同integrationの
 
 route handlerはJSON/schemaの検証、web固有の認証依存、application serviceの呼び出し、HTTP status/header/cookieへの変換を担当する。SQL、challenge消費、credential所有権判定、WebAuthnの直接呼び出しをrouteに書かない。
 
-`dependencies.py`はCookieからsession IDを受け取り、hash化してDishkaから注入されたservice経由で有効sessionとuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
+`dependencies.py`はCookieから`SessionId`を復元し、Dishkaから注入された`SessionService`に渡す。サービスがIDをhash化し、そのhashで有効sessionとuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
 
 ### Application/domain
 
@@ -107,7 +107,7 @@ database moduleはasync接続pool、接続終了、transaction contextを管理�
 
 `py_webauthn_adapter.py`だけが`py_webauthn`のoption/credential型を知る。application serviceへは内部DTOと正規化された検証結果を返し、例外詳細をそのまま上位へ渡さない。ライブラリの公開関数が同期処理である場合、同期検証をworker thread等へ隔離する方式を実装時に確認し、I/Oを同期化しない。
 
-`session_ids.py`ではCSPRNGが生成した生の32 byteを`raw_session_id`、paddingなしBase64URL文字列を`session_id`と呼ぶ。Cookieに入れるのは`session_id`であり、hash化時はこの文字列をASCII bytesの`encoded`にしてデコードし、`raw_session_id`から検証用SHA-256 hashを作る。平文IDは発行処理とHTTP cookie/CLIの一度限りの出力境界でのみ扱い、DB・ログ・DTOの不用意な表現文字列に含めない。
+`domain/session_id.py`の`SessionId`は、生の32 byteを保持する値オブジェクト。`generate()`でCSPRNGから新しいIDを作り、`encode()`でCookieやCLIに渡すpaddingなしBase64URL文字列に変換する。Cookie認証では`from_encoded()`で正規形式を検証して復元する。どちらの経路でも`hash()`は生の32 byteからSHA-256 hashを作る。Dishkaの`Scope.APP`は生成・復元の入口となる`SessionId`のクラスを提供する。発行後の`Session`とDBにはhashを格納し、平文IDを保持する`SessionId`はオブジェクトの表示文字列に生値を含めない。
 
 `client_metadata.py`は許可されたUser-Agent/UA-CH headerと信頼できる接続情報からsession作成時の表示用metadataを抽出する。転送headerの信頼proxy設定を一元化し、metadataを認証・認可へ渡さない。
 
@@ -166,7 +166,7 @@ session認可は各requestでCookie IDをhash化し、DBで期限・userとの�
 
 ## フロントエンド境界
 
-サーバーは`/login`と認証後の管理画面、および同一originのJSON APIを配信する。画面はWebAuthn browser APIを開始し、challenge IDと応答をAPIへ送るが、認証成否や公開鍵検証を判断しない。CSRF対策はAPI側のOrigin検査を必須とし、同一origin通信を保つ。HTMLへ表示するcredential名、User-Agent等はescapeする。
+サーバーは`/login`と認証後の管理画面、および同一originのJSON APIを配信する。画面はWebAuthn browser APIを開始し、challenge IDと応答をAPIへ送るが、認証成否や公開鍵検証を判断しない。CSRF対策としてAPI側で送信元のOriginを検査する。HTMLへ表示するcredential名、User-Agent等はescapeする。
 
 画面実装に大きなSPA frameworkが必要な要件は現時点でない。静的HTMLと最小のJavaScriptを第一候補とし、依存追加が必要ならPR内に理由を記す。CSPはWebAuthnと選択したasset方式を許しつつ、不要なinline/evalを避ける。
 
@@ -182,7 +182,17 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 ### PR 04のMariaDB接続pool
 
-`asyncmy`をasync MariaDB driverとして使い、依存バージョンを固定する。Dishka `Scope.APP` providerが設定値からpoolを作成し、container終了時に閉じる。アプリlifespan開始時にpool providerを解決してDB接続を確立し、接続できない構成でHTTP受付を始めない。DB passwordは接続生成時だけdriverへ渡し、接続文字列や設定値をログへ出さない。poolは`utf8mb4`、自動commit無効を既定にする。DB操作は`infrastructure.database.transaction()`を通し、正常終了時にcommit、例外時にrollbackする。repository/serviceがユースケース単位のtransaction境界を作り、このcontext managerの外で接続や更新を扱わない。起動時DDLは実行しない。
+`asyncmy`をasync MariaDB driverとして使い、依存バージョンを固定する。`DatabaseProvider`はDishkaの`Scope.APP`で`Database`を提供する。アプリlifespan開始時に`Database`を解決してDB接続を確立し、container終了時にpoolを閉じる。DB passwordは接続生成時だけdriverへ渡し、接続文字列や設定値をログへ出さない。poolは`utf8mb4`、自動commit無効を既定にする。起動時DDLは実行しない。
+
+接続poolは`infrastructure/database.py`の内部に閉じる。DB操作では`async with database.transaction()`で接続を借り、ブロックの正常終了時にcommit、例外時にrollbackする。repository/serviceはユースケース単位でtransaction境界を作り、借りた接続はそのブロック内で使う。
+
+### PR 05のsession永続化と共通HTTP依存
+
+`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は同一トランザクションの中で`expires_at <= now`の行を削除してから新規行を保存する。認可は一意のsession hashを検索し、同時に`created_at <= now`と`expires_at > now`を満たす行だけを取得する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
+
+`require_session`は有効なCookieからsessionを解決し、認証できなければ共通の401応答でCookieを消去する。状態変更routeには`require_allowed_origin`を適用する。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`のHTTPS originと完全一致する場合に通し、それ以外は403を返す。別originのブラウザーコードからCookie付きの`fetch()`を利用する場合は、CORS設定も必要になる。
+
+セッション発行に渡すメタデータは、許可されたヘッダーとASGIサーバーから取得した接続元IPに限る。DB列に収まるヘッダーは受信値をそのまま保存し、列長を超える値やIPに変換できない接続元は`NULL`にする。
 
 ## 仕様上の未決定事項
 

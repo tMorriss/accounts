@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from functools import partial
+
+from dishka import Provider, Scope, provide
+
+from accounts.application.services.sessions import SessionService
+from accounts.config import Settings
+from accounts.domain.session_id import SessionId
+from accounts.infrastructure.database import Database, open_database
+from accounts.infrastructure.repositories.sessions import session_transaction
+
+
+class ApplicationProvider(Provider):
+    def __init__(self, settings: Settings) -> None:
+        super().__init__()
+        self._settings = settings
+
+    @provide(scope=Scope.APP)
+    def get_settings(self) -> Settings:
+        return self._settings
+
+
+class DatabaseProvider(Provider):
+    @provide(scope=Scope.APP)
+    async def get_database(self, settings: Settings) -> AsyncIterator[Database]:
+        async with open_database(settings) as database:
+            yield database
+
+
+class SessionProvider(Provider):
+    @provide(scope=Scope.APP)
+    def get_session_id_type(self) -> type[SessionId]:
+        return SessionId
+
+    @provide(scope=Scope.APP)
+    def get_session_service(self, database: Database, settings: Settings, session_id_type: type[SessionId]) -> SessionService:
+        return SessionService(partial(session_transaction, database), settings.session_absolute_ttl_seconds, session_id_type)
