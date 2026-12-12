@@ -27,11 +27,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        dishka_container = app.state.dishka_container
         try:
-            await container.get(Pool)
+            await dishka_container.get(Pool)
             yield
         finally:
-            await app.state.dishka_container.close()
+            await dishka_container.close()
 
     app = FastAPI(title='Personal Accounts', lifespan=lifespan)
     setup_dishka(container=container, app=app)

@@ -63,6 +63,9 @@ def test_lifespan_closes_container_after_success_and_exception(main_module: obje
     class ContainerStub:
         closed = 0
 
+        async def get(self, dependency: object) -> None:
+            assert dependency is main_module.Pool
+
         async def close(self) -> None:
             self.closed += 1
 
