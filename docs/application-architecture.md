@@ -180,6 +180,10 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 直接依存は`pyproject.toml`で互換バージョン範囲を宣言し、`uv.lock`で開発・CI・配布時に使用する解決バージョンを固定する。FastAPIはHTTP framework、Dishkaは設計で決めたscope付きDI、`pydantic-settings`は環境変数の型検証、UvicornはASGI開発サーバーとして採用する。PR 01、02ではDB driver/ORMやWebAuthn libraryを追加しない。
 
+### PR 04のMariaDB接続pool
+
+`asyncmy`をasync MariaDB driverとして使い、依存バージョンを固定する。Dishka `Scope.APP` providerが設定値からpoolを作成し、container終了時に閉じる。アプリlifespan開始時にpool providerを解決してDB接続を確立し、接続できない構成でHTTP受付を始めない。DB passwordは接続生成時だけdriverへ渡し、接続文字列や設定値をログへ出さない。poolは`utf8mb4`、自動commit無効を既定にする。DB操作は`infrastructure.database.transaction()`を通し、正常終了時にcommit、例外時にrollbackする。repository/serviceがユースケース単位のtransaction境界を作り、このcontext managerの外で接続や更新を扱わない。起動時DDLは実行しない。
+
 ## 仕様上の未決定事項
 
 次は既存仕様から一意に決まらないため、実装時に安全な具体策を選んで根拠を記録するか、重要な外部挙動を固定する必要があれば該当仕様文書を先に更新する。

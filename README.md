@@ -24,7 +24,7 @@
 
 ## 現在の状態
 
-PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。DB接続や認証APIはまだない。
+PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolの起動・終了を追加する。repositoryと認証APIはまだない。
 
 ## ローカル起動（開発用）
 
