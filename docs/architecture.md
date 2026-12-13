@@ -33,7 +33,7 @@ FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセス�
 
 challengeはプロセス内に保持せず、専用の`challenge`テーブルに保存する。アプリ再起動や複数レプリカでも同じchallenge状態を参照できる。challenge rowはceremony種別と、必要に応じてuserおよび認証済みsession hashに紐付ける。challenge値自体はWebAuthn応答で署名対象となる公開nonceであり、生の値を保存してよい。発行時刻と期限を記録し、期限は発行から60秒後とする。
 
-期限切れchallenge rowは、新しいchallengeを発行する処理の中で削除する。challenge完了処理でも期限を必ず検証するため、掃除がまだ行われていない期限切れrowを有効扱いしない。
+期限切れchallenge rowは、新しいchallengeの保存をcommitした後、別のトランザクションで削除する。Webでは応答の送信後に実行する。challenge完了処理でも期限を必ず検証するため、掃除がまだ行われていない期限切れrowを有効扱いしない。
 
 options応答にはランダムな`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではDB行をトランザクション内でロックし、未期限・未消費・正しいceremony/flow/ユーザー/セッションを確認してchallengeを一度だけ消費する。同時に届いた完了要求は1つだけが成功できる。失敗した応答のchallengeも再利用せず破棄し、新しいoptionsを要求させる。
 
@@ -52,7 +52,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 - 各リクエストでCookie値をハッシュし、DBの有効なsession hashと照合する。
 - 無操作期限は設けず、絶対期限のみを発行から30日とする。`created_at`と`expires_at`をサーバー側で検証し、期限をクライアント値だけで判断しない。
 - 認証成功後は必ず新しいsession IDを発行し、古い匿名challengeや既存sessionを認証済みとして昇格させない。
-- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの発行時に`expires_at <= now`のsession rowを削除してcommitし、その後に発行トランザクションを開始する。定期処理は設けない。
+- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで`expires_at <= now`のsession rowを削除する。Webでは応答の送信後に実行し、CLIでは終了前に完了を待つ。定期処理は設けない。
 - セッション管理画面で現在のCookie値やそのハッシュを表示しない。
 - 認証完了時にUser-Agent、受信したallowlist対象UA-CH、信頼できる接続情報から得た発行元IPをsession rowへスナップショット保存する。CLI発行sessionではこれらをNULLにする。UAとUA-CHは偽装可能なので認証判断には使わない。
 - セッション一覧には発行元IP、User-Agent、UA-CHを表示できる。値は未取得または解析不能の場合があり、利用者の正当性を証明する情報とはみなさない。

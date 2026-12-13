@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 from uuid import UUID
 
 from accounts.domain.models import Challenge, Session, SessionClientMetadata
+
+type CleanupScheduler = Callable[[Callable[[], Awaitable[None]]], None]
 
 
 class ChallengeRepository(Protocol):

@@ -57,7 +57,7 @@ credential IDはグローバル一意制約を置き、`user_id`にindexを置�
 
 session IDはPythonの`secrets.token_bytes(32)`等のCSPRNGで256 bit生成する。このように十分なランダム性を持つtokenなら、保存用digestに高速なSHA-256を使ってよく、パスワード向けの低速hashは不要。32 byteのSHA-256結果を`BINARY(32)`へ保存する。
 
-新しいsessionを発行するとき、`expires_at <= now`のsession rowを削除してcommitし、範囲ロックを解放してから別のトランザクションでsessionをinsertする。session認可では毎回`expires_at > now`を検証し、掃除前の期限切れrowも受け入れない。別途の定期削除ジョブは設けない。
+新しいsessionを発行するとき、sessionのinsertをcommitしてから、別のトランザクションで`expires_at <= now`のsession rowを削除する。session認可では毎回`expires_at > now`を検証し、掃除前の期限切れrowも受け入れない。別途の定期削除ジョブは設けない。
 
 UA、UA-CH、IPはsession発行時のスナップショットとして保存する。通常のWebAuthn loginでは認証完了リクエストのヘッダーと接続元IPから取得する。CLI発行sessionはブラウザーリクエストに由来する情報がないため、3項目はNULLにする。UAとUA-CHはクライアントが偽装可能であり、認証・認可やセキュリティ判断には使わない。
 
@@ -92,7 +92,7 @@ WebAuthnの認証・登録challengeを永続化する。challenge値そのもの
 
 処理時に期待する`ceremony_type`を照合するため、authentication用challengeをregistration検証に流用することはできない。将来、一つのWebAuthn ceremonyを複数のアプリケーションフローで使う要件ができた場合に、別のcontext列を追加する。
 
-新しいchallengeを発行するとき、期限切れchallenge rowを`expires_at <= now`で削除してから新しいrowを保存する。`expires_at` indexで対象を絞る。challenge完了APIは常に期限を検証し、掃除前の期限切れrowも拒否する。別途の定期削除ジョブは設けない。
+新しいchallengeを発行するとき、新しいrowの保存をcommitしてから、別のトランザクションで期限切れchallenge rowを`expires_at <= now`で削除する。`expires_at` indexで対象を絞る。challenge完了APIは常に期限を検証し、掃除前の期限切れrowも拒否する。別途の定期削除ジョブは設けない。
 
 ## トランザクション境界
 

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from logging import getLogger
 from time import time
 from uuid import UUID, uuid7
 
-from accounts.application.ports import SessionRepository, SessionTransaction
+from accounts.application.ports import CleanupScheduler, SessionRepository, SessionTransaction
 from accounts.domain.models import Session, SessionClientMetadata
 from accounts.domain.session_id import SessionId
+
+logger = getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,19 +24,31 @@ class SessionService:
         self._absolute_ttl_seconds = absolute_ttl_seconds
         self._session_id_type = session_id_type
 
-    async def issue(self, user_id: UUID, *, metadata: SessionClientMetadata = SessionClientMetadata()) -> IssuedSession:
-        await self.cleanup_expired()
+    async def issue(
+        self,
+        user_id: UUID,
+        *,
+        metadata: SessionClientMetadata = SessionClientMetadata(),
+        defer_cleanup: CleanupScheduler | None = None,
+    ) -> IssuedSession:
         async with self._transaction() as repository:
             issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
+        if defer_cleanup is None:
+            await self.cleanup_expired()
+        else:
+            defer_cleanup(self.cleanup_expired)
         return issued
 
     async def cleanup_expired(self) -> None:
-        """session発行のトランザクションを開始する前に期限切れ行の削除を確定する。"""
-        async with self._transaction() as repository:
-            await repository.delete_expired(int(time()))
+        """発行を確定した後、別トランザクションで期限切れsessionを掃除する。"""
+        try:
+            async with self._transaction() as repository:
+                await repository.delete_expired(int(time()))
+        except Exception:
+            logger.warning('期限切れsessionの掃除に失敗しました。')
 
     async def issue_in_transaction(self, repository: SessionRepository, user_id: UUID, *, metadata: SessionClientMetadata) -> IssuedSession:
-        """掃除を事前に確定したうえで、認証成功処理と同じトランザクションにsessionを保存する。"""
+        """認証成功処理と同じトランザクションに保存し、掃除は呼び出し側がcommit後に行う。"""
         now = int(time())
         session_id = self._session_id_type.generate()
         session = Session(

@@ -90,7 +90,10 @@ def test_issue(db, capsys, caplog):
     assert audit['user_id'] == str(user) and audit['operation'] == 'issue-session'
     assert token not in output.err + caplog.text
     assert digest.hex() not in output.err + caplog.text
-    values = cursor.execute.await_args.args[1]
+    insert, cleanup = cursor.execute.await_args_list[-2:]
+    assert 'INSERT INTO `session`' in insert.args[0]
+    assert 'DELETE FROM `session`' in cleanup.args[0]
+    values = insert.args[1]
     assert values[1:3] == (digest.hex(), user.hex)
     assert values[4] - values[3] == 2592000
     assert values[5:] == (None,) * 8

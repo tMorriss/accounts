@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
+from fastapi import BackgroundTasks
 
 from accounts.application.ports import ChallengeRepository
 from accounts.application.services import challenges
@@ -35,12 +36,12 @@ def service_and_repository():
     ('binding', 'expected'),
     [(ChallengeBinding.authentication(), AUTHENTICATION), (ChallengeBinding.registration(SESSION), REGISTRATION)],
 )
-def test_issue_commits_cleanup_before_inserting(monkeypatch, binding, expected):
+def test_issue_commits_insert_before_cleanup(monkeypatch, binding, expected):
     cleanup = AsyncMock(spec=ChallengeRepository)
     storage = AsyncMock(spec=ChallengeRepository)
     commits = []
-    repositories = iter((cleanup, storage))
-    clock = iter((90, 100))
+    repositories = iter((storage, cleanup))
+    clock = iter((100, 110))
     monkeypatch.setattr(challenges, 'time', clock.__next__)
 
     @asynccontextmanager
@@ -49,11 +50,12 @@ def test_issue_commits_cleanup_before_inserting(monkeypatch, binding, expected):
         yield repository
         commits.append(repository)
 
-    async def insert(challenge):
-        assert commits == [cleanup]
-        cleanup.delete_expired.assert_awaited_once_with(90)
+    async def delete_expired(now):
+        assert commits == [storage]
+        storage.insert.assert_awaited_once()
+        assert now == 110
 
-    storage.insert.side_effect = insert
+    cleanup.delete_expired.side_effect = delete_expired
     service = ChallengeService(transaction)
 
     issued = asyncio.run(service.issue(binding=binding))
@@ -61,10 +63,33 @@ def test_issue_commits_cleanup_before_inserting(monkeypatch, binding, expected):
     assert issued.challenge_id.version == 7
     assert len(issued.challenge_value) == 32
     assert replace(issued, challenge_id=CHALLENGE_ID, challenge_value=expected.challenge_value) == expected
-    assert commits == [cleanup, storage]
+    assert commits == [storage, cleanup]
     assert [call[0] for call in cleanup.mock_calls] == ['delete_expired']
     assert [call[0] for call in storage.mock_calls] == ['insert']
     storage.insert.assert_awaited_once_with(issued)
+
+
+def test_issue_defers_cleanup_until_background_task_runs(monkeypatch, service_and_repository):
+    service, repository = service_and_repository
+    monkeypatch.setattr(challenges, 'time', lambda: 100)
+    tasks = BackgroundTasks()
+
+    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication(), defer_cleanup=tasks.add_task))
+
+    repository.insert.assert_awaited_once_with(issued)
+    repository.delete_expired.assert_not_awaited()
+    asyncio.run(tasks())
+    repository.delete_expired.assert_awaited_once_with(100)
+
+
+def test_issue_returns_challenge_even_if_cleanup_fails(service_and_repository, caplog):
+    service, repository = service_and_repository
+    repository.delete_expired.side_effect = RuntimeError('DB内部エラー')
+
+    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication()))
+
+    repository.insert.assert_awaited_once_with(issued)
+    assert caplog.messages == ['期限切れchallengeの掃除に失敗しました。']
 
 
 def test_registration_requires_session():

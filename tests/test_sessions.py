@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
+from fastapi import BackgroundTasks
 
 from accounts.application.services import sessions
 from accounts.domain.models import Session, SessionClientMetadata
@@ -32,14 +33,14 @@ def persistence(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize('packed_address', [b'\xc0\x00\x02\x01', None])
-def test_issue_commits_cleanup_before_storing_digest(persistence, packed_address: bytes | None) -> None:
+def test_issue_commits_digest_before_cleanup(persistence, packed_address: bytes | None) -> None:
     service, connection, cursor = persistence
     metadata = SessionClientMetadata('Agent', 'Brand', '?0', 'OS', 'Brand version', 'OS version', 'Legacy version', packed_address)
 
     issued = asyncio.run(service.issue(USER_ID, metadata=metadata))
     digest = issued.session_id.hash()
 
-    cleanup, insert = cursor.execute.await_args_list
+    insert, cleanup = cursor.execute.await_args_list
     assert cleanup.args == ('DELETE FROM `session` WHERE `expires_at` <= %s', (NOW,))
     assert 'INSERT INTO `session`' in insert.args[0]
     assert insert.args[1] == (
@@ -72,16 +73,45 @@ def test_issue_commits_cleanup_before_storing_digest(persistence, packed_address
     connection.rollback.assert_not_awaited()
 
 
-def test_issue_keeps_cleanup_committed_if_insert_fails(persistence) -> None:
+def test_issue_skips_cleanup_if_insert_fails(persistence) -> None:
     service, connection, cursor = persistence
-    cursor.execute.side_effect = [1, RuntimeError('insert failed')]
+    cursor.execute.side_effect = RuntimeError('insert failed')
 
     with pytest.raises(RuntimeError, match='insert failed'):
         asyncio.run(service.issue(USER_ID))
 
-    assert cursor.execute.await_args_list[1].args[1][5:] == (None,) * 8
+    cursor.execute.assert_awaited_once()
+    assert cursor.execute.await_args.args[1][5:] == (None,) * 8
+    connection.commit.assert_not_awaited()
+    connection.rollback.assert_awaited_once()
+
+
+def test_issue_defers_cleanup_until_background_task_runs(persistence) -> None:
+    service, connection, cursor = persistence
+    tasks = BackgroundTasks()
+
+    issued = asyncio.run(service.issue(USER_ID, defer_cleanup=tasks.add_task))
+
+    assert issued.session.user_id == USER_ID
+    connection.commit.assert_awaited_once()
+    cursor.execute.assert_awaited_once()
+    assert 'INSERT INTO `session`' in cursor.execute.await_args.args[0]
+
+    asyncio.run(tasks())
+    cursor.execute.assert_awaited_with('DELETE FROM `session` WHERE `expires_at` <= %s', (NOW,))
+    assert connection.commit.await_count == 2
+
+
+def test_issue_returns_committed_session_even_if_cleanup_fails(persistence, caplog) -> None:
+    service, connection, cursor = persistence
+    cursor.execute.side_effect = [1, RuntimeError('DB内部エラー')]
+
+    issued = asyncio.run(service.issue(USER_ID))
+
+    assert issued.session.user_id == USER_ID
     connection.commit.assert_awaited_once()
     connection.rollback.assert_awaited_once()
+    assert caplog.messages == ['期限切れsessionの掃除に失敗しました。']
 
 
 @pytest.mark.parametrize('found', [True, False])
