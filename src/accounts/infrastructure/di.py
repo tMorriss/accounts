@@ -6,10 +6,12 @@ from functools import partial
 from dishka import Provider, Scope, provide
 
 from accounts.application.services.sessions import SessionService
+from accounts.application.services.users import UserService
 from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure.database import Database, open_database
 from accounts.infrastructure.repositories.sessions import session_transaction
+from accounts.infrastructure.repositories.users import user_transaction
 
 
 class ApplicationProvider(Provider):
@@ -37,3 +39,9 @@ class SessionProvider(Provider):
     @provide(scope=Scope.APP)
     def get_session_service(self, database: Database, settings: Settings, session_id_type: type[SessionId]) -> SessionService:
         return SessionService(partial(session_transaction, database), settings.session_absolute_ttl_seconds, session_id_type)
+
+
+class UserProvider(Provider):
+    @provide(scope=Scope.APP)
+    def get_user_service(self, database: Database) -> UserService:
+        return UserService(partial(user_transaction, database))

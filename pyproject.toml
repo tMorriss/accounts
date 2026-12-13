@@ -16,6 +16,9 @@ dependencies = [
     "uvicorn[standard]>=0.55,<1",
 ]
 
+[project.scripts]
+accounts = "accounts.cli.main:main"
+
 [dependency-groups]
 lint = ["ruff>=0.17,<0.18"]
 test = [

@@ -40,7 +40,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 ## CLIによる初期登録・復旧
 
 1. 管理者がCLIでuserを作成する。
-2. CLIが通常sessionと同じ形式の256 bit以上のsession IDを生成し、DBにhash、user、発行時刻、有効期限を保存する。
+2. 管理者が対象userのUUIDを指定し、CLIが通常sessionと同じ形式の256 bit以上のsession IDを生成し、DBにhash、user、発行時刻、有効期限を保存する。
 3. CLIはsession IDを一度だけ標準出力する。IDをログやシェル履歴へ残さない。CLI実行はWebAuthnを迂回する強い管理権限として扱い、実行者と対象userを監査記録する。
 4. 管理者はCLIが表示したCookie値を、アプリのHTTPSホストに対する`__Secure-auth` Cookieとして安全にブラウザーへ設定する。属性は通常と同じ`Secure; HttpOnly; SameSite=Lax; Path=/`とし、`COOKIE_DOMAIN`が設定されていれば同じDomain値を付ける。
 5. そのsessionで管理画面を開き、通常のcredential追加フローから最初のパスキーを登録する。
