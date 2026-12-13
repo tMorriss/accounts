@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 from uuid import UUID
 
 
@@ -23,3 +24,29 @@ class SessionClientMetadata:
     sec_ch_ua_platform_version: str | None = None
     sec_ch_ua_full_version: str | None = None
     ip_address: bytes | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChallengeBinding:
+    ceremony_type: Literal['authentication', 'registration']
+    user_id: UUID | None
+    session_id_hash: bytes | None = field(repr=False)
+
+    @classmethod
+    def authentication(cls) -> ChallengeBinding:
+        return cls('authentication', None, None)
+
+    @classmethod
+    def registration(cls, session: Session) -> ChallengeBinding:
+        if session is None:
+            raise TypeError('登録用challengeには認証済みsessionが必要です。')
+        return cls('registration', session.user_id, session.session_id_hash)
+
+
+@dataclass(frozen=True, slots=True)
+class Challenge:
+    challenge_id: UUID
+    challenge_value: bytes = field(repr=False)
+    binding: ChallengeBinding
+    created_at: int
+    expires_at: int

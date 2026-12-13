@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
+from fastapi import BackgroundTasks
 
 from accounts.application.services import sessions
 from accounts.domain.models import Session, SessionClientMetadata
@@ -27,19 +28,21 @@ def persistence(monkeypatch: pytest.MonkeyPatch):
     pool.acquire.return_value.__aenter__.return_value = connection
     connection.cursor.return_value.__aenter__.return_value = cursor
     database = Database(pool)
-    service = sessions.SessionService(lambda: session_transaction(database), TTL, SessionId)
-    return service, connection, cursor
+    tasks = BackgroundTasks()
+    service = sessions.SessionService(lambda: session_transaction(database), TTL, SessionId, tasks.add_task)
+    return service, connection, cursor, tasks
 
 
 @pytest.mark.parametrize('packed_address', [b'\xc0\x00\x02\x01', None])
-def test_issue_removes_expired_rows_and_stores_digest_in_the_same_transaction(persistence, packed_address: bytes | None) -> None:
-    service, connection, cursor = persistence
+def test_issue_commits_digest_before_cleanup(persistence, packed_address: bytes | None) -> None:
+    service, connection, cursor, tasks = persistence
     metadata = SessionClientMetadata('Agent', 'Brand', '?0', 'OS', 'Brand version', 'OS version', 'Legacy version', packed_address)
 
     issued = asyncio.run(service.issue(USER_ID, metadata=metadata))
+    asyncio.run(tasks())
     digest = issued.session_id.hash()
 
-    cleanup, insert = cursor.execute.await_args_list
+    insert, cleanup = cursor.execute.await_args_list
     assert cleanup.args == ('DELETE FROM `session` WHERE `expires_at` <= %s', (NOW,))
     assert 'INSERT INTO `session`' in insert.args[0]
     assert insert.args[1] == (
@@ -61,26 +64,62 @@ def test_issue_removes_expired_rows_and_stores_digest_in_the_same_transaction(pe
     assert issued.session.session_id_hash == digest
     assert issued.session_id.encode() not in repr(issued)
     assert repr(issued.session.session_id_hash) not in repr(issued.session)
-    connection.begin.assert_awaited_once()
-    connection.commit.assert_awaited_once()
+    assert [entry[0] for entry in connection.mock_calls if entry[0] in {'begin', 'cursor', 'commit'}] == [
+        'begin',
+        'cursor',
+        'commit',
+        'begin',
+        'cursor',
+        'commit',
+    ]
     connection.rollback.assert_not_awaited()
 
 
-def test_issue_rolls_back_cleanup_if_insert_fails(persistence) -> None:
-    service, connection, cursor = persistence
-    cursor.execute.side_effect = [1, RuntimeError('insert failed')]
+def test_issue_skips_cleanup_if_insert_fails(persistence) -> None:
+    service, connection, cursor, tasks = persistence
+    cursor.execute.side_effect = RuntimeError('insert failed')
 
     with pytest.raises(RuntimeError, match='insert failed'):
         asyncio.run(service.issue(USER_ID))
 
-    assert cursor.execute.await_args_list[1].args[1][5:] == (None,) * 8
+    assert not tasks.tasks
+    cursor.execute.assert_awaited_once()
+    assert cursor.execute.await_args.args[1][5:] == (None,) * 8
     connection.commit.assert_not_awaited()
     connection.rollback.assert_awaited_once()
 
 
+def test_issue_defers_cleanup_until_background_task_runs(persistence) -> None:
+    service, connection, cursor, tasks = persistence
+
+    issued = asyncio.run(service.issue(USER_ID))
+
+    assert issued.session.user_id == USER_ID
+    connection.commit.assert_awaited_once()
+    cursor.execute.assert_awaited_once()
+    assert 'INSERT INTO `session`' in cursor.execute.await_args.args[0]
+
+    asyncio.run(tasks())
+    cursor.execute.assert_awaited_with('DELETE FROM `session` WHERE `expires_at` <= %s', (NOW,))
+    assert connection.commit.await_count == 2
+
+
+def test_issue_returns_committed_session_even_if_cleanup_fails(persistence, caplog) -> None:
+    service, connection, cursor, tasks = persistence
+    cursor.execute.side_effect = [1, RuntimeError('DB内部エラー')]
+
+    issued = asyncio.run(service.issue(USER_ID))
+    asyncio.run(tasks())
+
+    assert issued.session.user_id == USER_ID
+    connection.commit.assert_awaited_once()
+    connection.rollback.assert_awaited_once()
+    assert caplog.messages == ['期限切れsessionの掃除に失敗しました。']
+
+
 @pytest.mark.parametrize('found', [True, False])
 def test_authenticate_reads_only_sessions_active_at_the_current_time(persistence, found: bool) -> None:
-    service, _, cursor = persistence
+    service, _, cursor, _ = persistence
     cursor.fetchone.return_value = (HANDLE.bytes, USER_ID.bytes, NOW, NOW + TTL) if found else None
     session_id = SessionId(bytes(range(32)))
     session_id_hash = session_id.hash()
@@ -98,7 +137,7 @@ def test_authenticate_reads_only_sessions_active_at_the_current_time(persistence
 
 @pytest.mark.parametrize('deleted', [0, 1])
 def test_revoke_limits_deletion_to_the_requested_handle_and_owner(persistence, deleted: int) -> None:
-    service, connection, cursor = persistence
+    service, connection, cursor, _ = persistence
     cursor.rowcount = deleted
 
     assert asyncio.run(service.revoke(USER_ID, HANDLE)) is bool(deleted)
@@ -111,7 +150,7 @@ def test_revoke_limits_deletion_to_the_requested_handle_and_owner(persistence, d
 
 
 def test_revoke_all_limits_deletion_to_the_requested_owner(persistence) -> None:
-    service, connection, cursor = persistence
+    service, connection, cursor, _ = persistence
     cursor.rowcount = 3
 
     assert asyncio.run(service.revoke_all(USER_ID)) == 3

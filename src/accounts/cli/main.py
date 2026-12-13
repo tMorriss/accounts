@@ -11,11 +11,13 @@ from dishka import make_async_container
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserError, UserService
 from accounts.config import load_settings
-from accounts.infrastructure.di import ApplicationProvider, DatabaseProvider, SessionProvider, UserProvider
+from accounts.infrastructure.di import ApplicationProvider, CleanupProvider, DatabaseProvider, SessionProvider, UserProvider
 
 
 async def run(args: argparse.Namespace) -> None:
-    container = make_async_container(ApplicationProvider(load_settings()), DatabaseProvider(), SessionProvider(), UserProvider())
+    container = make_async_container(
+        ApplicationProvider(load_settings()), DatabaseProvider(), CleanupProvider(), SessionProvider(), UserProvider()
+    )
     try:
         async with container() as scope:
             users = await scope.get(UserService)

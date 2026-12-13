@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from logging import getLogger
 from time import time
 from uuid import UUID, uuid7
 
-from accounts.application.ports import SessionRepository, SessionTransaction
+from accounts.application.ports import CleanupScheduler, SessionRepository, SessionTransaction
 from accounts.domain.models import Session, SessionClientMetadata
 from accounts.domain.session_id import SessionId
+
+logger = getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,18 +19,34 @@ class IssuedSession:
 
 
 class SessionService:
-    def __init__(self, transaction: SessionTransaction, absolute_ttl_seconds: int, session_id_type: type[SessionId]) -> None:
+    def __init__(
+        self,
+        transaction: SessionTransaction,
+        absolute_ttl_seconds: int,
+        session_id_type: type[SessionId],
+        cleanup_scheduler: CleanupScheduler,
+    ) -> None:
         self._transaction = transaction
         self._absolute_ttl_seconds = absolute_ttl_seconds
         self._session_id_type = session_id_type
+        self._cleanup_scheduler = cleanup_scheduler
 
     async def issue(self, user_id: UUID, *, metadata: SessionClientMetadata = SessionClientMetadata()) -> IssuedSession:
         async with self._transaction() as repository:
             issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
+        self._cleanup_scheduler(self._cleanup_expired)
         return issued
 
+    async def _cleanup_expired(self) -> None:
+        """発行を確定した後、別トランザクションで期限切れsessionを掃除する。"""
+        try:
+            async with self._transaction() as repository:
+                await repository.delete_expired(int(time()))
+        except Exception:
+            logger.warning('期限切れsessionの掃除に失敗しました。')
+
     async def issue_in_transaction(self, repository: SessionRepository, user_id: UUID, *, metadata: SessionClientMetadata) -> IssuedSession:
-        """認証成功処理と同じトランザクション内でセッションを発行できるようにする。"""
+        """認証成功処理と同じトランザクションに保存し、掃除は呼び出し側がcommit後に行う。"""
         now = int(time())
         session_id = self._session_id_type.generate()
         session = Session(
@@ -37,7 +56,6 @@ class SessionService:
             created_at=now,
             expires_at=now + self._absolute_ttl_seconds,
         )
-        await repository.delete_expired(now)
         await repository.insert(session, metadata)
         return IssuedSession(session_id, session)
 
