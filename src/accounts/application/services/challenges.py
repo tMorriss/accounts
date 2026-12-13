@@ -17,9 +17,11 @@ class ChallengeService:
     async def issue(self, *, binding: ChallengeBinding) -> Challenge:
         """明示された用途と紐付けでchallengeを発行する。"""
         async with self._transaction() as repository:
+            await repository.delete_expired(int(time()))
+
+        async with self._transaction() as repository:
             now = int(time())
             challenge = Challenge(uuid7(), token_bytes(32), binding, now, now + CHALLENGE_TTL_SECONDS)
-            await repository.delete_expired(now)
             await repository.insert(challenge)
         return challenge
 

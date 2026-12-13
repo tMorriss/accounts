@@ -35,18 +35,36 @@ def service_and_repository():
     ('binding', 'expected'),
     [(ChallengeBinding.authentication(), AUTHENTICATION), (ChallengeBinding.registration(SESSION), REGISTRATION)],
 )
-def test_issue_cleans_up_and_persists_in_order(monkeypatch, service_and_repository, binding, expected):
-    service, repository = service_and_repository
-    monkeypatch.setattr(challenges, 'time', lambda: 100)
+def test_issue_commits_cleanup_before_inserting(monkeypatch, binding, expected):
+    cleanup = AsyncMock(spec=ChallengeRepository)
+    storage = AsyncMock(spec=ChallengeRepository)
+    commits = []
+    repositories = iter((cleanup, storage))
+    clock = iter((90, 100))
+    monkeypatch.setattr(challenges, 'time', clock.__next__)
+
+    @asynccontextmanager
+    async def transaction():
+        repository = next(repositories)
+        yield repository
+        commits.append(repository)
+
+    async def insert(challenge):
+        assert commits == [cleanup]
+        cleanup.delete_expired.assert_awaited_once_with(90)
+
+    storage.insert.side_effect = insert
+    service = ChallengeService(transaction)
 
     issued = asyncio.run(service.issue(binding=binding))
 
     assert issued.challenge_id.version == 7
     assert len(issued.challenge_value) == 32
     assert replace(issued, challenge_id=CHALLENGE_ID, challenge_value=expected.challenge_value) == expected
-    assert [call[0] for call in repository.mock_calls] == ['delete_expired', 'insert']
-    repository.delete_expired.assert_awaited_once_with(100)
-    repository.insert.assert_awaited_once_with(issued)
+    assert commits == [cleanup, storage]
+    assert [call[0] for call in cleanup.mock_calls] == ['delete_expired']
+    assert [call[0] for call in storage.mock_calls] == ['insert']
+    storage.insert.assert_awaited_once_with(issued)
 
 
 def test_registration_requires_session():
@@ -161,4 +179,4 @@ def test_transaction_repository_deletes_by_expiry_and_id(connection_and_cursor):
             cursor.execute.assert_awaited_with('DELETE FROM `challenge` WHERE `challenge_id` = UNHEX(%s)', (CHALLENGE_ID.hex,))
 
     asyncio.run(exercise())
-    database.transaction.assert_called_once_with(read_committed=True)
+    database.transaction.assert_called_once_with()

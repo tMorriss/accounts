@@ -120,7 +120,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 ### ログイン
 
 1. authentication options routeがserviceを呼ぶ。
-2. serviceがchallenge生成と期限切れchallenge掃除を同一transactionで行い、認証用challengeを保存・commitしてからoptions DTOを返す。
+2. serviceが期限切れchallengeの掃除をcommitし、別のtransactionで認証用challengeを保存・commitしてからoptions DTOを返す。
 3. `py_webauthn_adapter`がdiscoverable credential向けoptionsを生成する。challenge値とopaqueなchallenge IDをブラウザーへ返す。
 4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
 5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
@@ -198,7 +198,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 呼び出し側は発行・参照・消費のたびに、`ChallengeBinding.authentication()` または `ChallengeBinding.registration(session)` で処理の種類を明示する。登録用の紐付けには認証済みsessionが必須となる。
 
-`ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行は`DELETE FROM challenge WHERE expires_at <= %s`と新規行の`INSERT`を同一トランザクションに置き、commit後に結果を返す。期限範囲の削除が並行INSERTを妨げるgap lockを避けるため、challenge専用トランザクションは開始前に`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`を実行する。接続を再利用する後続トランザクションにはDB既定の分離レベルが適用される。
+`ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行時は`DELETE FROM challenge WHERE expires_at <= %s`をcommitして範囲ロックを解放し、別のトランザクションで新規行を`INSERT`する。有効期間の起点はINSERT直前のサーバー時刻とし、commit後に結果を返す。
 
 検証に使う参照を終えてトランザクションを閉じてから、呼び出し側がWebAuthn応答を検証する。完了時はInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを再確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。関連DB更新を伴う成功処理は同じトランザクションへ組み込み、無効なWebAuthn応答は消費を単独でcommitする。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 

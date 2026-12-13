@@ -62,6 +62,5 @@ class MariaDBChallengeRepository(ChallengeRepository):
 
 @asynccontextmanager
 async def challenge_transaction(database: Database) -> AsyncIterator[MariaDBChallengeRepository]:
-    # 発行時の期限範囲の削除でgap lockを取らないようにする。
-    async with database.transaction(read_committed=True) as connection:
+    async with database.transaction() as connection:
         yield MariaDBChallengeRepository(connection)
