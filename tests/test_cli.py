@@ -94,7 +94,7 @@ def test_issue(db, capsys, caplog):
     assert values[1:3] == (digest.hex(), user.hex)
     assert values[4] - values[3] == 2592000
     assert values[5:] == (None,) * 8
-    assert connection.commit.await_count == 3
+    assert connection.commit.await_count == 4
 
 
 @pytest.mark.parametrize('args', [[], ['invalid']])

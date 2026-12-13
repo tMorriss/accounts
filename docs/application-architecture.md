@@ -124,7 +124,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 3. `py_webauthn_adapter`がdiscoverable credential向けoptionsを生成する。challenge値とopaqueなchallenge IDをブラウザーへ返す。
 4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
 5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
-6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowも再取得して未削除・所有者・検証に用いた公開鍵の整合を確認し、利用情報を更新する。credential追加ではcredential insertを行う。session発行では新規session hashを保存する。challenge消費と関連するDB更新は同一transactionで確定し、期限切れsession削除もsession発行transactionに含める。
+6. 検証成功後、認証では先に`SessionService.cleanup_expired()`で期限切れsessionを削除してcommitする。次の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowも再取得して未削除・所有者・検証に用いた公開鍵の整合を確認し、利用情報を更新してから`issue_in_transaction()`で新規session hashを保存する。credential追加ではcredential insertを行う。challenge消費と関連するDB更新は同一transactionで確定する。
 7. routeがsession ID平文をCookieへ設定する。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
 > 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
@@ -143,7 +143,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 
 ### sessionとログアウト
 
-session認可は各requestでCookie IDをhash化し、DBで期限・userとの関連・失効状態を確認する。新規session作成時は期限切れrowを同一transactionで削除する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
+session認可は各requestでCookie IDをhash化し、DBで期限・userとの関連・失効状態を確認する。新規session発行では期限切れrowの削除をcommitしてから別transactionで新規rowを保存する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
 
 ## HTTP routeとservice対応
 
@@ -188,7 +188,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 ### PR 05のsession永続化と共通HTTP依存
 
-`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は同一トランザクションの中で`expires_at <= now`の行を削除してから新規行を保存する。認可は一意のsession hashを検索し、同時に`created_at <= now`と`expires_at > now`を満たす行だけを取得する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
+`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は`expires_at <= now`の行を削除するトランザクションをcommitしてから、新規行を別のトランザクションで保存する。認可は一意のsession hashを検索し、同時に`created_at <= now`と`expires_at > now`を満たす行だけを取得する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
 
 `require_session`は有効なCookieからsessionを解決し、認証できなければ共通の401応答でCookieを消去する。状態変更routeには`require_allowed_origin`を適用する。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`のHTTPS originと完全一致する場合に通し、それ以外は403を返す。別originのブラウザーコードからCookie付きの`fetch()`を利用する場合は、CORS設定も必要になる。
 

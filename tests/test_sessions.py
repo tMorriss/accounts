@@ -32,7 +32,7 @@ def persistence(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize('packed_address', [b'\xc0\x00\x02\x01', None])
-def test_issue_removes_expired_rows_and_stores_digest_in_the_same_transaction(persistence, packed_address: bytes | None) -> None:
+def test_issue_commits_cleanup_before_storing_digest(persistence, packed_address: bytes | None) -> None:
     service, connection, cursor = persistence
     metadata = SessionClientMetadata('Agent', 'Brand', '?0', 'OS', 'Brand version', 'OS version', 'Legacy version', packed_address)
 
@@ -61,12 +61,18 @@ def test_issue_removes_expired_rows_and_stores_digest_in_the_same_transaction(pe
     assert issued.session.session_id_hash == digest
     assert issued.session_id.encode() not in repr(issued)
     assert repr(issued.session.session_id_hash) not in repr(issued.session)
-    connection.begin.assert_awaited_once()
-    connection.commit.assert_awaited_once()
+    assert [entry[0] for entry in connection.mock_calls if entry[0] in {'begin', 'cursor', 'commit'}] == [
+        'begin',
+        'cursor',
+        'commit',
+        'begin',
+        'cursor',
+        'commit',
+    ]
     connection.rollback.assert_not_awaited()
 
 
-def test_issue_rolls_back_cleanup_if_insert_fails(persistence) -> None:
+def test_issue_keeps_cleanup_committed_if_insert_fails(persistence) -> None:
     service, connection, cursor = persistence
     cursor.execute.side_effect = [1, RuntimeError('insert failed')]
 
@@ -74,7 +80,7 @@ def test_issue_rolls_back_cleanup_if_insert_fails(persistence) -> None:
         asyncio.run(service.issue(USER_ID))
 
     assert cursor.execute.await_args_list[1].args[1][5:] == (None,) * 8
-    connection.commit.assert_not_awaited()
+    connection.commit.assert_awaited_once()
     connection.rollback.assert_awaited_once()
 
 

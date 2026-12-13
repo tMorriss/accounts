@@ -22,12 +22,18 @@ class SessionService:
         self._session_id_type = session_id_type
 
     async def issue(self, user_id: UUID, *, metadata: SessionClientMetadata = SessionClientMetadata()) -> IssuedSession:
+        await self.cleanup_expired()
         async with self._transaction() as repository:
             issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
         return issued
 
+    async def cleanup_expired(self) -> None:
+        """session発行のトランザクションを開始する前に期限切れ行の削除を確定する。"""
+        async with self._transaction() as repository:
+            await repository.delete_expired(int(time()))
+
     async def issue_in_transaction(self, repository: SessionRepository, user_id: UUID, *, metadata: SessionClientMetadata) -> IssuedSession:
-        """認証成功処理と同じトランザクション内でセッションを発行できるようにする。"""
+        """掃除を事前に確定したうえで、認証成功処理と同じトランザクションにsessionを保存する。"""
         now = int(time())
         session_id = self._session_id_type.generate()
         session = Session(
@@ -37,7 +43,6 @@ class SessionService:
             created_at=now,
             expires_at=now + self._absolute_ttl_seconds,
         )
-        await repository.delete_expired(now)
         await repository.insert(session, metadata)
         return IssuedSession(session_id, session)
 
