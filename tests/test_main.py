@@ -8,6 +8,7 @@ import pytest
 from asyncmy.pool import Pool
 from dishka.exceptions import NoFactoryError
 
+from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import SessionService
 from accounts.config import Settings
 from accounts.domain.session_id import SessionId
@@ -65,7 +66,7 @@ def test_create_app_loads_settings_when_none_is_supplied(monkeypatch: pytest.Mon
     asyncio.run(app.state.dishka_container.close())
 
 
-def test_app_resolves_session_service_and_keeps_pool_private(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
+def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
     pool = MagicMock(wait_closed=AsyncMock())
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
     app = main_module.create_app(Settings())
@@ -75,6 +76,7 @@ def test_app_resolves_session_service_and_keeps_pool_private(monkeypatch: pytest
             container = app.state.dishka_container
             service = await container.get(SessionService)
             assert isinstance(service, SessionService)
+            assert isinstance(await container.get(ChallengeService), ChallengeService)
             assert await container.get(type[SessionId]) is SessionId
             with pytest.raises(NoFactoryError):
                 await container.get(Pool)

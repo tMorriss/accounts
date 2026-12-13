@@ -127,7 +127,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowも再取得して未削除・所有者・検証に用いた公開鍵の整合を確認し、利用情報を更新する。credential追加ではcredential insertを行う。session発行では新規session hashを保存する。challenge消費と関連するDB更新は同一transactionで確定し、期限切れsession削除もsession発行transactionに含める。
 7. routeがsession ID平文をCookieへ設定する。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
-> 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。対象MariaDBでのlocking readとisolation動作を実装時に確認し、repository transactionの実装PRで具体的なSQLを記録する。
+> 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
 
 ### credential登録
 
@@ -194,6 +194,12 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 セッション発行に渡すメタデータは、許可されたヘッダーとASGIサーバーから取得した接続元IPに限る。DB列に収まるヘッダーは受信値をそのまま保存し、列長を超える値やIPに変換できない接続元は`NULL`にする。
 
+### 計画PR 06のchallenge永続化
+
+`ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行は`DELETE FROM challenge WHERE expires_at <= %s`と新規行の`INSERT`を同一トランザクションに置き、commit後に結果を返す。期限範囲の削除が並行INSERTを妨げるgap lockを避けるため、challenge専用トランザクションは開始前に`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`を実行する。接続を再利用する後続トランザクションにはDB既定の分離レベルが適用される。
+
+検証に使う参照を終えてトランザクションを閉じてから、呼び出し側がWebAuthn応答を検証する。完了時はInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを再確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。関連DB更新を伴う成功処理は同じトランザクションへ組み込み、無効なWebAuthn応答は消費を単独でcommitする。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
+
 ## 仕様上の未決定事項
 
 次は既存仕様から一意に決まらないため、実装時に安全な具体策を選んで根拠を記録するか、重要な外部挙動を固定する必要があれば該当仕様文書を先に更新する。
@@ -203,6 +209,5 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 - APIの最終status code、error code、request/response schema
 - user名の正規化・重複時のCLI動作とcredential表示名の入力規則
 - proxyの信頼CIDRと転送headerの設定方法
-- challenge完了のlocking read/isolationに関する対象MariaDBでの具体的なSQL手順
 
 上記の判断で固定要件や重要な認証動作を変える必要が生じたら、この設計書だけを書き換えず、先にrequirements/architecture/database/APIの該当仕様を更新する。

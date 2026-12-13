@@ -5,7 +5,17 @@ from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 from uuid import UUID
 
-from accounts.domain.models import Session, SessionClientMetadata
+from accounts.domain.models import Challenge, Session, SessionClientMetadata
+
+
+class ChallengeRepository(Protocol):
+    async def delete_expired(self, now: int) -> None: ...
+    async def insert(self, challenge: Challenge) -> None: ...
+    async def find(self, challenge_id: UUID, *, for_update: bool = False) -> Challenge | None: ...
+    async def delete(self, challenge_id: UUID) -> None: ...
+
+
+type ChallengeTransaction = Callable[[], AbstractAsyncContextManager[ChallengeRepository]]
 
 
 class SessionRepository(Protocol):

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from dishka import make_async_container
@@ -160,3 +161,25 @@ def test_transaction_rolls_back_and_releases_on_exception() -> None:
     assert connection.committed == 0
     assert connection.rolled_back == 1
     assert released == 1
+
+
+def test_read_committed_is_set_before_begin() -> None:
+    pool = MagicMock()
+    connection = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = connection
+    cursor = connection.cursor.return_value.__aenter__.return_value
+    cursor.execute = AsyncMock()
+    connection.commit = AsyncMock()
+    db = database.Database(pool)
+
+    async def begin() -> None:
+        cursor.execute.assert_awaited_once_with('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
+
+    connection.begin = AsyncMock(side_effect=begin)
+
+    async def exercise() -> None:
+        async with db.transaction(read_committed=True):
+            connection.begin.assert_awaited_once()
+
+    asyncio.run(exercise())
+    connection.commit.assert_awaited_once()

@@ -5,11 +5,13 @@ from functools import partial
 
 from dishka import Provider, Scope, provide
 
+from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserService
 from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure.database import Database, open_database
+from accounts.infrastructure.repositories.challenges import challenge_transaction
 from accounts.infrastructure.repositories.sessions import session_transaction
 from accounts.infrastructure.repositories.users import user_transaction
 
@@ -45,3 +47,9 @@ class UserProvider(Provider):
     @provide(scope=Scope.APP)
     def get_user_service(self, database: Database) -> UserService:
         return UserService(partial(user_transaction, database))
+
+
+class ChallengeProvider(Provider):
+    @provide(scope=Scope.APP)
+    def get_challenge_service(self, database: Database) -> ChallengeService:
+        return ChallengeService(partial(challenge_transaction, database))

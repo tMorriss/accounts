@@ -9,12 +9,14 @@ from fastapi import FastAPI
 
 from accounts.config import Settings, load_settings
 from accounts.infrastructure.database import Database
-from accounts.infrastructure.di import ApplicationProvider, DatabaseProvider, SessionProvider
+from accounts.infrastructure.di import ApplicationProvider, ChallengeProvider, DatabaseProvider, SessionProvider
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     application_settings = settings or load_settings()
-    container = make_async_container(ApplicationProvider(application_settings), DatabaseProvider(), SessionProvider(), FastapiProvider())
+    container = make_async_container(
+        ApplicationProvider(application_settings), DatabaseProvider(), SessionProvider(), ChallengeProvider(), FastapiProvider()
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
