@@ -31,12 +31,15 @@ def service_and_repository():
     return ChallengeService(transaction), repository
 
 
-@pytest.mark.parametrize(('session', 'expected'), [(None, AUTHENTICATION), (SESSION, REGISTRATION)])
-def test_issue_cleans_up_and_persists_in_order(monkeypatch, service_and_repository, session, expected):
+@pytest.mark.parametrize(
+    ('binding', 'expected'),
+    [(ChallengeBinding.authentication(), AUTHENTICATION), (ChallengeBinding.registration(SESSION), REGISTRATION)],
+)
+def test_issue_cleans_up_and_persists_in_order(monkeypatch, service_and_repository, binding, expected):
     service, repository = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 100)
 
-    issued = asyncio.run(service.issue(session=session))
+    issued = asyncio.run(service.issue(binding=binding))
 
     assert issued.challenge_id.version == 7
     assert len(issued.challenge_value) == 32
@@ -46,12 +49,25 @@ def test_issue_cleans_up_and_persists_in_order(monkeypatch, service_and_reposito
     repository.insert.assert_awaited_once_with(issued)
 
 
+def test_registration_requires_session():
+    with pytest.raises(TypeError, match='認証済みsessionが必要'):
+        ChallengeBinding.registration(None)
+
+
+def test_issue_requires_explicit_binding(service_and_repository):
+    service, repository = service_and_repository
+
+    with pytest.raises(TypeError, match='binding'):
+        asyncio.run(service.issue())
+    assert repository.mock_calls == []
+
+
 def test_pending_lookup_does_not_lock_or_delete(monkeypatch, service_and_repository):
     service, repository = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 100)
     repository.find.return_value = REGISTRATION
 
-    assert asyncio.run(service.find_pending(CHALLENGE_ID, session=SESSION)) == REGISTRATION
+    assert asyncio.run(service.find_pending(CHALLENGE_ID, binding=ChallengeBinding.registration(SESSION))) == REGISTRATION
     repository.find.assert_awaited_once_with(CHALLENGE_ID, for_update=False)
     repository.delete.assert_not_awaited()
 
@@ -61,25 +77,26 @@ def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repos
     monkeypatch.setattr(challenges, 'time', lambda: 159)
     repository.find.side_effect = [AUTHENTICATION, None]
 
-    assert asyncio.run(service.consume(CHALLENGE_ID)) == AUTHENTICATION
-    assert asyncio.run(service.consume(CHALLENGE_ID)) is None
+    binding = ChallengeBinding.authentication()
+    assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) == AUTHENTICATION
+    assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) is None
     assert [call[0] for call in repository.mock_calls] == ['find', 'delete', 'find']
     repository.find.assert_awaited_with(CHALLENGE_ID, for_update=True)
     repository.delete.assert_awaited_once_with(CHALLENGE_ID)
 
 
 @pytest.mark.parametrize(
-    ('challenge', 'session', 'now'),
+    ('challenge', 'binding', 'now'),
     [
-        (AUTHENTICATION, None, 160),
-        (AUTHENTICATION, None, 99),
-        (REGISTRATION, None, 100),
-        (AUTHENTICATION, SESSION, 100),
-        (REGISTRATION, replace(SESSION, user_id=UUID(int=4)), 100),
-        (REGISTRATION, replace(SESSION, session_id_hash=b'\xff' * 32), 100),
+        (AUTHENTICATION, ChallengeBinding.authentication(), 160),
+        (AUTHENTICATION, ChallengeBinding.authentication(), 99),
+        (REGISTRATION, ChallengeBinding.authentication(), 100),
+        (AUTHENTICATION, ChallengeBinding.registration(SESSION), 100),
+        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, user_id=UUID(int=4))), 100),
+        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, session_id_hash=b'\xff' * 32)), 100),
     ],
 )
-def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, service_and_repository, challenge, session, now):
+def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, service_and_repository, challenge, binding, now):
     service, repository = service_and_repository
 
     def clock():
@@ -89,7 +106,7 @@ def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, serv
     monkeypatch.setattr(challenges, 'time', clock)
     repository.find.return_value = challenge
 
-    assert asyncio.run(service.consume(CHALLENGE_ID, session=session)) is None
+    assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) is None
     repository.delete.assert_not_awaited()
 
 

@@ -33,9 +33,13 @@ class ChallengeBinding:
     session_id_hash: bytes | None = field(repr=False)
 
     @classmethod
-    def for_session(cls, session: Session | None) -> ChallengeBinding:
+    def authentication(cls) -> ChallengeBinding:
+        return cls('authentication', None, None)
+
+    @classmethod
+    def registration(cls, session: Session) -> ChallengeBinding:
         if session is None:
-            return cls('authentication', None, None)
+            raise TypeError('登録用challengeには認証済みsessionが必要です。')
         return cls('registration', session.user_id, session.session_id_hash)
 
 
