@@ -15,9 +15,12 @@ class Database:
         self.__pool = pool
 
     @asynccontextmanager
-    async def transaction(self) -> AsyncIterator[Connection]:
+    async def transaction(self, *, serializable: bool = False) -> AsyncIterator[Connection]:
         """DB接続を確保し、成功時にcommit、例外時にrollbackする。"""
         async with self.__pool.acquire() as connection:
+            if serializable:
+                async with connection.cursor() as cursor:
+                    await cursor.execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE')
             await connection.begin()
             try:
                 yield connection

@@ -17,3 +17,11 @@ class SessionRepository(Protocol):
 
 
 type SessionTransaction = Callable[[], AbstractAsyncContextManager[SessionRepository]]
+
+
+class UserRepository(Protocol):
+    async def find_only(self) -> UUID | None: ...
+    async def insert(self, user_id: UUID, username: str, created_at: int) -> None: ...
+
+
+type UserTransaction = Callable[[], AbstractAsyncContextManager[UserRepository]]

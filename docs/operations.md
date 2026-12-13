@@ -71,3 +71,24 @@ SOURCE database/initial_schema.sql;
 ## 期限切れデータ処理
 
 - sessionとchallengeの期限切れrowは、それぞれ新しいsession発行時・新しいchallenge発行時にアプリケーションが削除する。別途のバッチやMariaDB Event Schedulerは使わない。
+
+## 管理CLI
+
+ホスト管理者だけが実行できる環境で、DB初期化と必須環境変数の注入を済ませる。リポジトリのルートで次を実行する。
+
+```sh
+uv run --locked accounts status
+uv run --locked accounts create-user owner
+uv run --locked accounts status
+```
+
+`owner`は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。既存ユーザーがいれば作成を拒否する。並行作成で失敗した場合は、再実行前に`status`で未作成か作成済みかを確認する。作成済みならUUIDが表示される。複数ユーザーが検出された場合は操作を中止し、DBの状態を確認する。
+
+初回登録または全credentialを失った際の復旧では、ユーザーIDを確認し、記録されない端末で次を実行する。
+
+```sh
+uv run --locked accounts issue-session
+```
+
+- 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行者（Unixでは実UID、それ以外ではユーザー名）、対象のユーザーID、操作名、発行Unix秒が含まれる。
+- 初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後にログアウトしてパスキーでのログインを確認する。管理画面・登録API・ログアウトは後続PRで提供するため、それまではCLIでの発行までが確認範囲となる。
