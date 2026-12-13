@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+from asyncio import Queue, create_task
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack
 from functools import partial
 
 from dishka import Provider, Scope, provide
 
-from accounts.application.ports import CleanupScheduler
+from accounts.application.ports import Cleanup, CleanupScheduler
 from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserService
@@ -36,10 +36,28 @@ class DatabaseProvider(Provider):
 
 
 class CleanupProvider(Provider):
-    @provide(scope=Scope.REQUEST)
-    async def get_cleanup_scheduler(self) -> AsyncIterator[CleanupScheduler]:
-        async with AsyncExitStack() as cleanup:
-            yield cleanup.push_async_callback
+    @provide(scope=Scope.APP)
+    async def get_cleanup_scheduler(self, _database: Database) -> AsyncIterator[CleanupScheduler]:
+        # DB接続poolの終了前にワーカーを終了するため、Databaseに依存する。
+        queue: Queue[Cleanup | None] = Queue()
+        pending: set[Cleanup] = set()
+
+        def schedule(cleanup: Cleanup) -> None:
+            if cleanup not in pending:
+                pending.add(cleanup)
+                queue.put_nowait(cleanup)
+
+        async def work() -> None:
+            while (cleanup := await queue.get()) is not None:
+                pending.remove(cleanup)
+                await cleanup()
+
+        worker = create_task(work())
+        try:
+            yield schedule
+        finally:
+            queue.put_nowait(None)
+            await worker
 
 
 class SessionProvider(Provider):
@@ -47,7 +65,7 @@ class SessionProvider(Provider):
     def get_session_id_type(self) -> type[SessionId]:
         return SessionId
 
-    @provide(scope=Scope.REQUEST)
+    @provide(scope=Scope.APP)
     def get_session_service(
         self, database: Database, settings: Settings, session_id_type: type[SessionId], cleanup_scheduler: CleanupScheduler
     ) -> SessionService:
@@ -63,6 +81,6 @@ class UserProvider(Provider):
 
 
 class ChallengeProvider(Provider):
-    @provide(scope=Scope.REQUEST)
+    @provide(scope=Scope.APP)
     def get_challenge_service(self, database: Database, cleanup_scheduler: CleanupScheduler) -> ChallengeService:
         return ChallengeService(partial(challenge_transaction, database), cleanup_scheduler)

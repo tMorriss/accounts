@@ -7,7 +7,8 @@ from uuid import UUID
 
 from accounts.domain.models import Challenge, Session, SessionClientMetadata
 
-type CleanupScheduler = Callable[[Callable[[], Awaitable[None]]], object]
+type Cleanup = Callable[[], Awaitable[None]]
+type CleanupScheduler = Callable[[Cleanup], None]
 
 
 class ChallengeRepository(Protocol):

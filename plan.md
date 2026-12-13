@@ -137,7 +137,7 @@ PR 10は認可済みの空の管理画面シェルと共通フロントエンド
 
 **チャットに貼る指示**
 
-> 共通指示と必読仕様を確認し、PR 08だけを実装してください。`POST /api/authentication/options`と`POST /api/authentication/verify`を実装してください。optionsはdiscoverable認証challengeをDBへcommitしてから掃除を応答後のタスクに登録し、verifyはchallengeを一度だけ消費し、ブラウザー申告user IDに頼らずcredential所有者を特定・検証してください。検証成功時はchallenge消費・credential更新・新規session発行を同一トランザクションで確定します。commit後に期限切れsession掃除を応答後のタスクに登録します。既存IDの昇格は行いません。一般化エラー、失敗時Cookie消去、成功時の指定Cookie属性、UA/allowlist UA-CH/IPスナップショットも反映してください。ログイン画面はこのPRに含めないでください。
+> 共通指示と必読仕様を確認し、PR 08だけを実装してください。`POST /api/authentication/options`と`POST /api/authentication/verify`を実装してください。optionsはdiscoverable認証challengeをDBへcommitしてから掃除をアプリケーションのキューに登録し、verifyはchallengeを一度だけ消費し、ブラウザー申告user IDに頼らずcredential所有者を特定・検証してください。検証成功時はchallenge消費・credential更新・新規session発行を同一トランザクションで確定します。commit後に期限切れsession掃除をアプリケーションのキューに登録します。既存IDの昇格は行いません。一般化エラー、失敗時Cookie消去、成功時の指定Cookie属性、UA/allowlist UA-CH/IPスナップショットも反映してください。ログイン画面はこのPRに含めないでください。
 
 **完了条件**: 認証検証はすべてサーバー側で、credential有無を外部へ区別して漏らさない。
 

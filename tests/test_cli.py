@@ -72,25 +72,24 @@ def test_missing_user(db, capsys):
 
 
 def test_issue(db, capsys, caplog):
-    cursor, connection, _ = db
+    cursor, connection, pool = db
     user = uuid7()
     other = uuid7()
     cursor.fetchall.return_value = [(other.bytes, '先頭'), (user.bytes, '対象')]
     assert main(['status']) == 0
     assert capsys.readouterr().out == f'{other}\t先頭\n{user}\t対象\n'
-    output_at_cleanup = []
+    pool.close.reset_mock()
 
-    def capture_output_before_cleanup(query, parameters):
+    def check_connection_during_cleanup(query, parameters):
         if 'DELETE FROM `session`' in query:
-            output_at_cleanup.append(capsys.readouterr())
+            pool.close.assert_not_called()
 
-    cursor.execute.side_effect = capture_output_before_cleanup
+    cursor.execute.side_effect = check_connection_during_cleanup
     assert main(['issue-session', str(user)]) == 0
     lookup = cursor.execute.await_args_list[1]
     assert 'WHERE `user_id` = UNHEX(%s)' in lookup.args[0]
     assert lookup.args[1] == (user.hex,)
-    (output,) = output_at_cleanup
-    assert capsys.readouterr().out == ''
+    output = capsys.readouterr()
     (token,) = output.out.splitlines()
     digest = SessionId.from_encoded(token).hash()
     audit = json.loads(output.err)
@@ -106,6 +105,7 @@ def test_issue(db, capsys, caplog):
     assert values[4] - values[3] == 2592000
     assert values[5:] == (None,) * 8
     assert connection.commit.await_count == 4
+    pool.close.assert_called_once()
 
 
 @pytest.mark.parametrize('args', [[], ['invalid']])

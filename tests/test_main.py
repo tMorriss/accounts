@@ -77,9 +77,8 @@ def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.Monkey
     async def exercise_lifespan() -> None:
         async with app.router.lifespan_context(app):
             container = app.state.dishka_container
-            async with container() as scope:
-                assert isinstance(await scope.get(SessionService), SessionService)
-                assert isinstance(await scope.get(ChallengeService), ChallengeService)
+            assert isinstance(await container.get(SessionService), SessionService)
+            assert isinstance(await container.get(ChallengeService), ChallengeService)
             assert await container.get(type[SessionId]) is SessionId
             with pytest.raises(NoFactoryError):
                 await container.get(Pool)
@@ -91,7 +90,7 @@ def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.Monkey
     pool.wait_closed.assert_awaited_once()
 
 
-def test_http_response_is_sent_before_expired_rows_are_deleted(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
+def test_cleanup_runs_independently_of_http_response(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
     pool = MagicMock(wait_closed=AsyncMock())
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock())
     cursor = MagicMock(execute=AsyncMock())
@@ -99,10 +98,20 @@ def test_http_response_is_sent_before_expired_rows_are_deleted(monkeypatch: pyte
     connection.cursor.return_value.__aenter__.return_value = cursor
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
     app = main_module.create_app(Settings())
+    cleanup_started = asyncio.Event()
+    finish_cleanup = asyncio.Event()
+
+    async def execute(query: str, params: tuple) -> None:
+        if 'DELETE FROM `session`' in query:
+            cleanup_started.set()
+            await finish_cleanup.wait()
+
+    cursor.execute.side_effect = execute
 
     @app.post('/issue')
     @inject
     async def issue(sessions: FromDishka[SessionService], challenges: FromDishka[ChallengeService]) -> None:
+        await sessions.issue(UUID(int=1))
         await sessions.issue(UUID(int=1))
         await challenges.issue(binding=ChallengeBinding.authentication())
 
@@ -113,17 +122,25 @@ def test_http_response_is_sent_before_expired_rows_are_deleted(monkeypatch: pyte
         if message['type'] == 'http.response.start':
             assert message['status'] == 200
         if message['type'] == 'http.response.body':
-            assert cursor.execute.await_count == 2
-            assert connection.commit.await_count == 2
+            await cleanup_started.wait()
+            assert connection.commit.await_count == 3
 
     async def exercise() -> None:
         async with app.router.lifespan_context(app):
-            await app({'type': 'http', 'method': 'POST', 'path': '/issue', 'headers': [], 'query_string': b''}, receive, send)
+            try:
+                scope = {'type': 'http', 'method': 'POST', 'path': '/issue', 'headers': [], 'query_string': b''}
+                await asyncio.wait_for(app(scope, receive, send), timeout=2)
+                assert connection.commit.await_count == 3
+                pool.close.assert_not_called()
+            finally:
+                finish_cleanup.set()
 
     asyncio.run(exercise())
 
-    assert [entry.args[0].strip().split()[0] for entry in cursor.execute.await_args_list] == ['INSERT', 'INSERT', 'DELETE', 'DELETE']
-    assert connection.commit.await_count == 4
+    operations = [entry.args[0].strip().split()[0] for entry in cursor.execute.await_args_list]
+    assert operations == ['INSERT', 'INSERT', 'INSERT', 'DELETE', 'DELETE']
+    assert connection.commit.await_count == 5
+    pool.close.assert_called_once()
 
 
 def test_lifespan_closes_container_after_success_and_exception(main_module: object) -> None:

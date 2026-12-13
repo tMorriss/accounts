@@ -120,7 +120,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 ### ログイン
 
 1. authentication options routeがserviceを呼ぶ。
-2. serviceが認証用challengeを保存・commitし、期限切れchallengeの掃除を応答後のタスクに登録してからoptions DTOを返す。
+2. serviceが認証用challengeを保存・commitし、期限切れchallengeの掃除をアプリケーションのキューに登録してからoptions DTOを返す。
 3. `py_webauthn_adapter`がdiscoverable credential向けoptionsを生成する。challenge値とopaqueなchallenge IDをブラウザーへ返す。
 4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
 5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
@@ -132,7 +132,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 ### credential登録
 
 1. 認証済みsession dependencyが有効なuserとsession hashを解決する。
-2. options serviceはuser IDとsession hashに紐付けた新challengeを保存・commitし、掃除を応答後のタスクに登録する。
+2. options serviceはuser IDとsession hashに紐付けた新challengeを保存・commitし、掃除をアプリケーションのキューに登録する。
 3. verify serviceはchallengeと登録検証に必要な状態を読み出し、DB lock外で`py_webauthn`により登録応答を検証する。
 4. 最終transaction内でchallenge rowをlockし、未消費・期限・ceremony・user/session紐付けを再確認する。challenge削除とcredential insertを同一transactionで確定する。検証失敗でもchallengeを消費して再利用を防ぐ。credential IDの重複は安全な一般化エラーにする。
 5. credential秘密鍵は保存しない。追加時に指定された表示名だけを保存し、更新APIを作らない。
@@ -200,7 +200,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 `ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行時は新規行を`INSERT`してcommitした後、別のトランザクションで`DELETE FROM challenge WHERE expires_at <= %s`を実行する。有効期間の起点はINSERT直前のサーバー時刻とする。
 
-session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`REQUEST` scopeがサービスと掃除の登録先を提供し、scopeの終了時に掃除を実行する。WebはHTTP応答を送信してからscopeを閉じる。管理CLIはsession IDを表示した後、DB接続poolを閉じる前にscopeを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に掃除する。
+session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`APP` scopeがサービスと掃除用のキューを提供する。ワーカーはHTTP応答やリクエストscopeの終了と独立して、キューに入った掃除を順に実行する。同じ種類の掃除が待機中なら登録をまとめる。管理CLIとWebアプリは通常終了時に、登録済みの掃除を完了してからDB接続poolを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に掃除する。
 
 検証に使う参照を終えてトランザクションを閉じてから、呼び出し側がWebAuthn応答を検証する。完了時はInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを再確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。関連DB更新を伴う成功処理は同じトランザクションへ組み込み、無効なWebAuthn応答は消費を単独でcommitする。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 

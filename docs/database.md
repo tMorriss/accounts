@@ -94,7 +94,7 @@ WebAuthnの認証・登録challengeを永続化する。challenge値そのもの
 
 新しいchallengeを発行するとき、新しいrowの保存をcommitしてから、別のトランザクションで期限切れchallenge rowを`expires_at <= now`で削除する。`expires_at` indexで対象を絞る。challenge完了APIは常に期限を検証し、掃除前の期限切れrowも拒否する。別途の定期削除ジョブは設けない。
 
-session・challengeとも、発行結果の返却は期限切れ行の削除完了を待たない。Webは応答の送信後、管理CLIはsession IDの表示後に掃除を実行する。
+session・challengeとも、発行結果の返却は期限切れ行の削除完了を待たない。掃除はHTTP応答の送信とは独立して実行する。管理CLIとWebアプリは通常終了時に登録済みの掃除を完了してからDB接続を閉じる。
 
 ## トランザクション境界
 
