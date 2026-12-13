@@ -29,7 +29,8 @@ def service_and_repository():
     async def transaction():
         yield repository
 
-    return ChallengeService(transaction), repository
+    tasks = BackgroundTasks()
+    return ChallengeService(transaction, tasks.add_task), repository, tasks
 
 
 @pytest.mark.parametrize(
@@ -56,10 +57,10 @@ def test_issue_commits_insert_before_cleanup(monkeypatch, binding, expected):
         assert now == 110
 
     cleanup.delete_expired.side_effect = delete_expired
-    service = ChallengeService(transaction)
     tasks = BackgroundTasks()
+    service = ChallengeService(transaction, tasks.add_task)
 
-    issued = asyncio.run(service.issue(binding=binding, defer_cleanup=tasks.add_task))
+    issued = asyncio.run(service.issue(binding=binding))
     assert commits == [storage]
     asyncio.run(tasks())
 
@@ -73,11 +74,10 @@ def test_issue_commits_insert_before_cleanup(monkeypatch, binding, expected):
 
 
 def test_issue_defers_cleanup_until_background_task_runs(monkeypatch, service_and_repository):
-    service, repository = service_and_repository
+    service, repository, tasks = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 100)
-    tasks = BackgroundTasks()
 
-    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication(), defer_cleanup=tasks.add_task))
+    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication()))
 
     repository.insert.assert_awaited_once_with(issued)
     repository.delete_expired.assert_not_awaited()
@@ -86,11 +86,10 @@ def test_issue_defers_cleanup_until_background_task_runs(monkeypatch, service_an
 
 
 def test_issue_returns_challenge_even_if_cleanup_fails(service_and_repository, caplog):
-    service, repository = service_and_repository
+    service, repository, tasks = service_and_repository
     repository.delete_expired.side_effect = RuntimeError('DB内部エラー')
-    tasks = BackgroundTasks()
 
-    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication(), defer_cleanup=tasks.add_task))
+    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication()))
     asyncio.run(tasks())
 
     repository.insert.assert_awaited_once_with(issued)
@@ -103,16 +102,15 @@ def test_registration_requires_session():
 
 
 def test_issue_requires_explicit_binding(service_and_repository):
-    service, repository = service_and_repository
-    tasks = BackgroundTasks()
+    service, repository, _ = service_and_repository
 
     with pytest.raises(TypeError, match='binding'):
-        asyncio.run(service.issue(defer_cleanup=tasks.add_task))
+        asyncio.run(service.issue())
     assert repository.mock_calls == []
 
 
 def test_pending_lookup_does_not_lock_or_delete(monkeypatch, service_and_repository):
-    service, repository = service_and_repository
+    service, repository, _ = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 100)
     repository.find.return_value = REGISTRATION
 
@@ -122,7 +120,7 @@ def test_pending_lookup_does_not_lock_or_delete(monkeypatch, service_and_reposit
 
 
 def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repository):
-    service, repository = service_and_repository
+    service, repository, _ = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 159)
     repository.find.side_effect = [AUTHENTICATION, None]
 
@@ -146,7 +144,7 @@ def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repos
     ],
 )
 def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, service_and_repository, challenge, binding, now):
-    service, repository = service_and_repository
+    service, repository, _ = service_and_repository
 
     def clock():
         repository.find.assert_awaited_once_with(CHALLENGE_ID, for_update=True)

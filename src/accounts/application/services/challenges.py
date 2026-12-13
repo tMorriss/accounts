@@ -13,19 +13,20 @@ logger = getLogger(__name__)
 
 
 class ChallengeService:
-    def __init__(self, transaction: ChallengeTransaction) -> None:
+    def __init__(self, transaction: ChallengeTransaction, cleanup_scheduler: CleanupScheduler) -> None:
         self._transaction = transaction
+        self._cleanup_scheduler = cleanup_scheduler
 
-    async def issue(self, *, binding: ChallengeBinding, defer_cleanup: CleanupScheduler) -> Challenge:
+    async def issue(self, *, binding: ChallengeBinding) -> Challenge:
         """明示された用途と紐付けでchallengeを発行する。"""
         async with self._transaction() as repository:
             now = int(time())
             challenge = Challenge(uuid7(), token_bytes(32), binding, now, now + CHALLENGE_TTL_SECONDS)
             await repository.insert(challenge)
-        defer_cleanup(self.cleanup_expired)
+        self._cleanup_scheduler(self._cleanup_expired)
         return challenge
 
-    async def cleanup_expired(self) -> None:
+    async def _cleanup_expired(self) -> None:
         """発行を確定した後、別トランザクションで期限切れchallengeを掃除する。"""
         try:
             async with self._transaction() as repository:

@@ -19,24 +19,29 @@ class IssuedSession:
 
 
 class SessionService:
-    def __init__(self, transaction: SessionTransaction, absolute_ttl_seconds: int, session_id_type: type[SessionId]) -> None:
+    def __init__(
+        self,
+        transaction: SessionTransaction,
+        absolute_ttl_seconds: int,
+        session_id_type: type[SessionId],
+        cleanup_scheduler: CleanupScheduler,
+    ) -> None:
         self._transaction = transaction
         self._absolute_ttl_seconds = absolute_ttl_seconds
         self._session_id_type = session_id_type
+        self._cleanup_scheduler = cleanup_scheduler
 
-    async def issue(
-        self,
-        user_id: UUID,
-        *,
-        metadata: SessionClientMetadata = SessionClientMetadata(),
-        defer_cleanup: CleanupScheduler,
-    ) -> IssuedSession:
+    async def issue(self, user_id: UUID, *, metadata: SessionClientMetadata = SessionClientMetadata()) -> IssuedSession:
         async with self._transaction() as repository:
             issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
-        defer_cleanup(self.cleanup_expired)
+        self.schedule_cleanup()
         return issued
 
-    async def cleanup_expired(self) -> None:
+    def schedule_cleanup(self) -> None:
+        """発行のcommit後に期限切れsessionの掃除を登録する。"""
+        self._cleanup_scheduler(self._cleanup_expired)
+
+    async def _cleanup_expired(self) -> None:
         """発行を確定した後、別トランザクションで期限切れsessionを掃除する。"""
         try:
             async with self._transaction() as repository:

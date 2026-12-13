@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from functools import partial
 
 from dishka import Provider, Scope, provide
 
+from accounts.application.ports import CleanupScheduler
 from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserService
@@ -33,14 +35,25 @@ class DatabaseProvider(Provider):
             yield database
 
 
+class CleanupProvider(Provider):
+    @provide(scope=Scope.REQUEST)
+    async def get_cleanup_scheduler(self) -> AsyncIterator[CleanupScheduler]:
+        async with AsyncExitStack() as cleanup:
+            yield cleanup.push_async_callback
+
+
 class SessionProvider(Provider):
     @provide(scope=Scope.APP)
     def get_session_id_type(self) -> type[SessionId]:
         return SessionId
 
-    @provide(scope=Scope.APP)
-    def get_session_service(self, database: Database, settings: Settings, session_id_type: type[SessionId]) -> SessionService:
-        return SessionService(partial(session_transaction, database), settings.session_absolute_ttl_seconds, session_id_type)
+    @provide(scope=Scope.REQUEST)
+    def get_session_service(
+        self, database: Database, settings: Settings, session_id_type: type[SessionId], cleanup_scheduler: CleanupScheduler
+    ) -> SessionService:
+        return SessionService(
+            partial(session_transaction, database), settings.session_absolute_ttl_seconds, session_id_type, cleanup_scheduler
+        )
 
 
 class UserProvider(Provider):
@@ -50,6 +63,6 @@ class UserProvider(Provider):
 
 
 class ChallengeProvider(Provider):
-    @provide(scope=Scope.APP)
-    def get_challenge_service(self, database: Database) -> ChallengeService:
-        return ChallengeService(partial(challenge_transaction, database))
+    @provide(scope=Scope.REQUEST)
+    def get_challenge_service(self, database: Database, cleanup_scheduler: CleanupScheduler) -> ChallengeService:
+        return ChallengeService(partial(challenge_transaction, database), cleanup_scheduler)

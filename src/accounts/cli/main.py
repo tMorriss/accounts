@@ -4,7 +4,6 @@ import getpass
 import json
 import os
 import sys
-from contextlib import AsyncExitStack
 from uuid import UUID
 
 from dishka import make_async_container
@@ -12,11 +11,13 @@ from dishka import make_async_container
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserError, UserService
 from accounts.config import load_settings
-from accounts.infrastructure.di import ApplicationProvider, DatabaseProvider, SessionProvider, UserProvider
+from accounts.infrastructure.di import ApplicationProvider, CleanupProvider, DatabaseProvider, SessionProvider, UserProvider
 
 
 async def run(args: argparse.Namespace) -> None:
-    container = make_async_container(ApplicationProvider(load_settings()), DatabaseProvider(), SessionProvider(), UserProvider())
+    container = make_async_container(
+        ApplicationProvider(load_settings()), DatabaseProvider(), CleanupProvider(), SessionProvider(), UserProvider()
+    )
     try:
         async with container() as scope:
             users = await scope.get(UserService)
@@ -36,11 +37,10 @@ async def run(args: argparse.Namespace) -> None:
             await users.check_exists(user_id)
             actor = getattr(os, 'getuid', getpass.getuser)()
             sessions = await scope.get(SessionService)
-            async with AsyncExitStack() as cleanup:
-                issued = await sessions.issue(user_id, defer_cleanup=cleanup.push_async_callback)
-                audit = {'actor': actor, 'user_id': str(user_id), 'operation': 'issue-session', 'time': issued.session.created_at}
-                print(json.dumps(audit), file=sys.stderr, flush=True)
-                print(issued.session_id.encode(), flush=True)
+            issued = await sessions.issue(user_id)
+            audit = {'actor': actor, 'user_id': str(user_id), 'operation': 'issue-session', 'time': issued.session.created_at}
+            print(json.dumps(audit), file=sys.stderr, flush=True)
+            print(issued.session_id.encode(), flush=True)
     finally:
         await container.close()
 
