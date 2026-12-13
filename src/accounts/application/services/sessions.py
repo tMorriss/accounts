@@ -29,14 +29,11 @@ class SessionService:
         user_id: UUID,
         *,
         metadata: SessionClientMetadata = SessionClientMetadata(),
-        defer_cleanup: CleanupScheduler | None = None,
+        defer_cleanup: CleanupScheduler,
     ) -> IssuedSession:
         async with self._transaction() as repository:
             issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
-        if defer_cleanup is None:
-            await self.cleanup_expired()
-        else:
-            defer_cleanup(self.cleanup_expired)
+        defer_cleanup(self.cleanup_expired)
         return issued
 
     async def cleanup_expired(self) -> None:

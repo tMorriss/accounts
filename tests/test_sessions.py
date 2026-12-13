@@ -36,8 +36,10 @@ def persistence(monkeypatch: pytest.MonkeyPatch):
 def test_issue_commits_digest_before_cleanup(persistence, packed_address: bytes | None) -> None:
     service, connection, cursor = persistence
     metadata = SessionClientMetadata('Agent', 'Brand', '?0', 'OS', 'Brand version', 'OS version', 'Legacy version', packed_address)
+    tasks = BackgroundTasks()
 
-    issued = asyncio.run(service.issue(USER_ID, metadata=metadata))
+    issued = asyncio.run(service.issue(USER_ID, metadata=metadata, defer_cleanup=tasks.add_task))
+    asyncio.run(tasks())
     digest = issued.session_id.hash()
 
     insert, cleanup = cursor.execute.await_args_list
@@ -76,10 +78,12 @@ def test_issue_commits_digest_before_cleanup(persistence, packed_address: bytes 
 def test_issue_skips_cleanup_if_insert_fails(persistence) -> None:
     service, connection, cursor = persistence
     cursor.execute.side_effect = RuntimeError('insert failed')
+    tasks = BackgroundTasks()
 
     with pytest.raises(RuntimeError, match='insert failed'):
-        asyncio.run(service.issue(USER_ID))
+        asyncio.run(service.issue(USER_ID, defer_cleanup=tasks.add_task))
 
+    assert not tasks.tasks
     cursor.execute.assert_awaited_once()
     assert cursor.execute.await_args.args[1][5:] == (None,) * 8
     connection.commit.assert_not_awaited()
@@ -105,8 +109,10 @@ def test_issue_defers_cleanup_until_background_task_runs(persistence) -> None:
 def test_issue_returns_committed_session_even_if_cleanup_fails(persistence, caplog) -> None:
     service, connection, cursor = persistence
     cursor.execute.side_effect = [1, RuntimeError('DB内部エラー')]
+    tasks = BackgroundTasks()
 
-    issued = asyncio.run(service.issue(USER_ID))
+    issued = asyncio.run(service.issue(USER_ID, defer_cleanup=tasks.add_task))
+    asyncio.run(tasks())
 
     assert issued.session.user_id == USER_ID
     connection.commit.assert_awaited_once()

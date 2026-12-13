@@ -57,8 +57,11 @@ def test_issue_commits_insert_before_cleanup(monkeypatch, binding, expected):
 
     cleanup.delete_expired.side_effect = delete_expired
     service = ChallengeService(transaction)
+    tasks = BackgroundTasks()
 
-    issued = asyncio.run(service.issue(binding=binding))
+    issued = asyncio.run(service.issue(binding=binding, defer_cleanup=tasks.add_task))
+    assert commits == [storage]
+    asyncio.run(tasks())
 
     assert issued.challenge_id.version == 7
     assert len(issued.challenge_value) == 32
@@ -85,8 +88,10 @@ def test_issue_defers_cleanup_until_background_task_runs(monkeypatch, service_an
 def test_issue_returns_challenge_even_if_cleanup_fails(service_and_repository, caplog):
     service, repository = service_and_repository
     repository.delete_expired.side_effect = RuntimeError('DB内部エラー')
+    tasks = BackgroundTasks()
 
-    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication()))
+    issued = asyncio.run(service.issue(binding=ChallengeBinding.authentication(), defer_cleanup=tasks.add_task))
+    asyncio.run(tasks())
 
     repository.insert.assert_awaited_once_with(issued)
     assert caplog.messages == ['期限切れchallengeの掃除に失敗しました。']
@@ -99,9 +104,10 @@ def test_registration_requires_session():
 
 def test_issue_requires_explicit_binding(service_and_repository):
     service, repository = service_and_repository
+    tasks = BackgroundTasks()
 
     with pytest.raises(TypeError, match='binding'):
-        asyncio.run(service.issue())
+        asyncio.run(service.issue(defer_cleanup=tasks.add_task))
     assert repository.mock_calls == []
 
 

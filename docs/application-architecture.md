@@ -200,7 +200,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 `ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行時は新規行を`INSERT`してcommitした後、別のトランザクションで`DELETE FROM challenge WHERE expires_at <= %s`を実行する。有効期間の起点はINSERT直前のサーバー時刻とする。
 
-HTTPの呼び出し側はsession・challenge発行時の`defer_cleanup`にFastAPIの`BackgroundTasks.add_task`を渡し、応答送信後に掃除を実行する。管理CLIなど`defer_cleanup`を渡さない呼び出しでは、発行のcommit後に掃除の完了を待つ。掃除に失敗した場合は秘密値を含まない固定の警告を記録し、既にcommitした発行結果を返す。取り残した期限切れ行は後続の発行時に掃除する。
+session・challenge発行の呼び出し側は`defer_cleanup`に掃除の登録関数を渡す。HTTPではFastAPIの`BackgroundTasks.add_task`に登録し、応答送信後に掃除を実行する。管理CLIは`AsyncExitStack.push_async_callback`に登録し、session IDの表示後、DB接続poolを閉じる前に掃除を実行する。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に掃除する。
 
 検証に使う参照を終えてトランザクションを閉じてから、呼び出し側がWebAuthn応答を検証する。完了時はInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを再確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。関連DB更新を伴う成功処理は同じトランザクションへ組み込み、無効なWebAuthn応答は消費を単独でcommitする。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 

@@ -78,11 +78,19 @@ def test_issue(db, capsys, caplog):
     cursor.fetchall.return_value = [(other.bytes, '先頭'), (user.bytes, '対象')]
     assert main(['status']) == 0
     assert capsys.readouterr().out == f'{other}\t先頭\n{user}\t対象\n'
+    output_at_cleanup = []
+
+    def capture_output_before_cleanup(query, parameters):
+        if 'DELETE FROM `session`' in query:
+            output_at_cleanup.append(capsys.readouterr())
+
+    cursor.execute.side_effect = capture_output_before_cleanup
     assert main(['issue-session', str(user)]) == 0
     lookup = cursor.execute.await_args_list[1]
     assert 'WHERE `user_id` = UNHEX(%s)' in lookup.args[0]
     assert lookup.args[1] == (user.hex,)
-    output = capsys.readouterr()
+    (output,) = output_at_cleanup
+    assert capsys.readouterr().out == ''
     (token,) = output.out.splitlines()
     digest = SessionId.from_encoded(token).hash()
     audit = json.loads(output.err)

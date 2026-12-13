@@ -16,16 +16,13 @@ class ChallengeService:
     def __init__(self, transaction: ChallengeTransaction) -> None:
         self._transaction = transaction
 
-    async def issue(self, *, binding: ChallengeBinding, defer_cleanup: CleanupScheduler | None = None) -> Challenge:
+    async def issue(self, *, binding: ChallengeBinding, defer_cleanup: CleanupScheduler) -> Challenge:
         """明示された用途と紐付けでchallengeを発行する。"""
         async with self._transaction() as repository:
             now = int(time())
             challenge = Challenge(uuid7(), token_bytes(32), binding, now, now + CHALLENGE_TTL_SECONDS)
             await repository.insert(challenge)
-        if defer_cleanup is None:
-            await self.cleanup_expired()
-        else:
-            defer_cleanup(self.cleanup_expired)
+        defer_cleanup(self.cleanup_expired)
         return challenge
 
     async def cleanup_expired(self) -> None:
