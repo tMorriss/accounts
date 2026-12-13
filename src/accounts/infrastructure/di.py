@@ -42,6 +42,6 @@ class SessionProvider(Provider):
 
 
 class UserProvider(Provider):
-    @provide(scope=Scope.REQUEST)
+    @provide(scope=Scope.APP)
     def get_user_service(self, database: Database) -> UserService:
         return UserService(partial(user_transaction, database))
