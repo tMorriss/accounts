@@ -34,12 +34,8 @@ class SessionService:
     async def issue(self, user_id: UUID, *, metadata: SessionClientMetadata = SessionClientMetadata()) -> IssuedSession:
         async with self._transaction() as repository:
             issued = await self.issue_in_transaction(repository, user_id, metadata=metadata)
-        self.schedule_cleanup()
-        return issued
-
-    def schedule_cleanup(self) -> None:
-        """発行のcommit後に期限切れsessionの掃除を登録する。"""
         self._cleanup_scheduler(self._cleanup_expired)
+        return issued
 
     async def _cleanup_expired(self) -> None:
         """発行を確定した後、別トランザクションで期限切れsessionを掃除する。"""

@@ -125,7 +125,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
 5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
 6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowも再取得して未削除・所有者・検証に用いた公開鍵の整合を確認し、利用情報を更新してから`issue_in_transaction()`で新規session hashを保存する。credential追加ではcredential insertを行う。challenge消費と関連するDB更新は同一transactionで確定する。
-7. commit後、呼び出し側が`SessionService.schedule_cleanup()`で期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
+7. 認証成功処理はcommit後に期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
 > 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
 
