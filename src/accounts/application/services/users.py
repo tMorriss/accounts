@@ -16,12 +16,16 @@ class UserService:
         if not username.strip() or len(username) > 100 or not username.isprintable():
             raise UserError('ユーザー名は空白だけを避け、表示可能な100文字以内で指定してください。')
         async with self._transaction() as repository:
-            if await repository.find_only() is not None:
-                raise UserError('ユーザーは作成済みです。')
             user_id = uuid7()
-            await repository.insert(user_id, username, int(time()))
+            if not await repository.insert(user_id, username, int(time())):
+                raise UserError('ユーザーが既に存在します。')
             return user_id
 
-    async def status(self) -> UUID | None:
+    async def list_users(self) -> list[tuple[UUID, str]]:
         async with self._transaction() as repository:
-            return await repository.find_only()
+            return await repository.list_users()
+
+    async def require_user(self, user_id: UUID) -> None:
+        async with self._transaction() as repository:
+            if not await repository.exists(user_id):
+                raise UserError('指定したユーザーが存在しません。')

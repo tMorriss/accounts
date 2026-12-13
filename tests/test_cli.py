@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid7
 
 import pytest
+from asyncmy.errors import IntegrityError
 
 from accounts.cli.main import main
 from accounts.domain.session_id import SessionId
@@ -22,7 +23,7 @@ def db(monkeypatch):
         LOG_LEVEL='INFO',
     ).items():
         monkeypatch.setenv(key, value)
-    cursor = MagicMock(execute=AsyncMock(), fetchall=AsyncMock(return_value=[]))
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock(return_value=(1,)), fetchall=AsyncMock(return_value=[]))
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock())
     connection.cursor.return_value.__aenter__.return_value = cursor
     pool = MagicMock(wait_closed=AsyncMock())
@@ -31,22 +32,28 @@ def db(monkeypatch):
     return cursor, connection, pool
 
 
-def test_create_once(db, capsys):
+def test_create_multiple_users(db, capsys):
     cursor, connection, pool = db
-    assert main(['create-user', '管理者']) == 0
-    isolation, query, insert = cursor.execute.await_args_list
-    assert isolation.args == ('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE',)
-    assert 'LIMIT 2' in query.args[0]
-    key, name, created = insert.args[1]
-    assert UUID(key).version == 7 and name == '管理者' and isinstance(created, int)
-    assert str(UUID(key)) in capsys.readouterr().out
-    connection.commit.assert_awaited_once()
-    pool.wait_closed.assert_awaited_once()
-    cursor.fetchall.return_value = [(UUID(key).bytes,)]
-    assert main(['create-user', '別名']) == 1
-    assert '作成済み' in capsys.readouterr().err
+    ids = set()
+    for username in ('管理者', '別名'):
+        assert main(['create-user', username]) == 0
+        key, name, created = cursor.execute.await_args.args[1]
+        assert UUID(key).version == 7 and name == username and isinstance(created, int)
+        assert str(UUID(key)) in capsys.readouterr().out
+        ids.add(key)
+    assert len(ids) == 2
+    assert connection.commit.await_count == pool.wait_closed.await_count == 2
+
+
+@pytest.mark.parametrize('code', [1062, 1048])
+def test_insert_failure(db, capsys, code):
+    cursor, connection, _ = db
+    cursor.execute.side_effect = IntegrityError(code, '内部情報')
+    assert main(['create-user', '管理者']) == 1
+    output = capsys.readouterr()
+    assert ('既に存在' in output.err) == (code == 1062)
+    assert not output.out and '内部情報' not in output.err
     connection.rollback.assert_awaited_once()
-    assert cursor.execute.await_count == 5
 
 
 @pytest.mark.parametrize('name', [' ', 'x' * 101, 'abc\n'])
@@ -58,17 +65,23 @@ def test_invalid_name(db, name):
 def test_missing_user(db, capsys):
     assert main(['status']) == 0
     assert '未作成' in capsys.readouterr().out
-    assert main(['issue-session']) == 1
+    db[0].fetchone.return_value = None
+    assert main(['issue-session', str(uuid7())]) == 1
+    assert db[0].execute.await_count == 2
     assert not capsys.readouterr().out
 
 
 def test_issue(db, capsys, caplog):
     cursor, connection, _ = db
     user = uuid7()
-    cursor.fetchall.return_value = [(user.bytes,)]
+    other = uuid7()
+    cursor.fetchall.return_value = [(other.bytes, '先頭'), (user.bytes, '対象')]
     assert main(['status']) == 0
-    assert capsys.readouterr().out == f'ユーザーID: {user}\n'
-    assert main(['issue-session']) == 0
+    assert capsys.readouterr().out == f'{other}\t先頭\n{user}\t対象\n'
+    assert main(['issue-session', str(user)]) == 0
+    lookup = cursor.execute.await_args_list[1]
+    assert 'WHERE `user_id` = UNHEX(%s)' in lookup.args[0]
+    assert lookup.args[1] == (user.hex,)
     output = capsys.readouterr()
     (token,) = output.out.splitlines()
     digest = SessionId.from_encoded(token).hash()
@@ -84,17 +97,18 @@ def test_issue(db, capsys, caplog):
     assert connection.commit.await_count == 3
 
 
-def test_multiple_users(db, capsys):
-    db[0].fetchall.return_value = [(uuid7().bytes,), (uuid7().bytes,)]
-    assert main(['issue-session']) == 1
-    assert not capsys.readouterr().out
+@pytest.mark.parametrize('args', [[], ['invalid']])
+def test_issue_requires_uuid(db, args):
+    with pytest.raises(SystemExit) as error:
+        main(['issue-session', *args])
+    assert error.value.code == 2
+    db[0].execute.assert_not_awaited()
 
 
 def test_commit_error(db, capsys):
     cursor, connection, pool = db
-    cursor.fetchall.return_value = [(uuid7().bytes,)]
     connection.commit.side_effect = [None, RuntimeError('内部情報')]
-    assert main(['issue-session']) == 1
+    assert main(['issue-session', str(uuid7())]) == 1
     output = capsys.readouterr()
     assert not output.out and '内部情報' not in output.err
     pool.wait_closed.assert_awaited_once()

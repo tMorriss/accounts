@@ -35,7 +35,7 @@
 2. MariaDBを起動し、最小権限のアプリ用DBユーザーを作成する。
 3. デプロイ環境に環境変数とDB secretを注入する。
 4. 空のアプリ用databaseに[`database/initial_schema.sql`](../database/initial_schema.sql)を適用する。手順は次の節を参照する。
-5. 管理CLIで唯一のuserを作成する。
+5. 管理CLIで最初のuserを作成する。
 6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-auth` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
 7. 管理画面からcredentialを追加し、その後はパスキーでログインする。
 
@@ -61,7 +61,7 @@ SOURCE database/initial_schema.sql;
 
 実装CLIは少なくとも以下を提供する。
 
-- user作成（初回のみ、username指定）
+- user作成（username指定、複数作成可能）
 - 通常session発行（WebAuthnを迂回する管理機能。session IDは一度だけ表示し、発行者を監査記録）
 - 状態表示（秘密値を表示しない）
 - 必要なら管理者による全session失効
@@ -82,13 +82,13 @@ uv run --locked accounts create-user owner
 uv run --locked accounts status
 ```
 
-`owner`は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。既存ユーザーがいれば作成を拒否する。並行作成で失敗した場合は、再実行前に`status`で未作成か作成済みかを確認する。作成済みならUUIDが表示される。複数ユーザーが検出された場合は操作を中止し、DBの状態を確認する。
+`owner`は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。同名かどうかはDBの照合順序と一意制約で判定する。別の名前で繰り返し作成できる。`status`は全ユーザーのUUIDと名前を表示する。
 
-初回登録または全credentialを失った際の復旧では、ユーザーIDを確認し、記録されない端末で次を実行する。
+初回登録または全credentialを失った際の復旧では、`USER_UUID`を`status`で確認した対象者のUUIDに置き換え、記録されない端末で次を実行する。
 
 ```sh
-uv run --locked accounts issue-session
+uv run --locked accounts issue-session USER_UUID
 ```
 
 - 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行者（Unixでは実UID、それ以外ではユーザー名）、対象のユーザーID、操作名、発行Unix秒が含まれる。
-- 初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後にログアウトしてパスキーでのログインを確認する。管理画面・登録API・ログアウトは後続PRで提供するため、それまではCLIでの発行までが確認範囲となる。
+- ユーザーごとにブラウザープロファイルを分け、初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後にログアウトしてパスキーでのログインを確認する。管理画面・登録API・ログアウトは後続PRで提供するため、それまではCLIでの発行までが確認範囲となる。

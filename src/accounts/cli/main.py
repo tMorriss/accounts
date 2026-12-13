@@ -4,6 +4,7 @@ import getpass
 import json
 import os
 import sys
+from uuid import UUID
 
 from dishka import make_async_container
 
@@ -22,13 +23,16 @@ async def run(args: argparse.Namespace) -> None:
                 print(f'ユーザーを作成しました: {await users.create(args.username)}')
                 return
 
-            user_id = await users.status()
             if args.command == 'status':
-                print(f'ユーザーID: {user_id}' if user_id else 'ユーザー未作成')
+                accounts = await users.list_users()
+                if not accounts:
+                    print('ユーザー未作成')
+                for user_id, username in accounts:
+                    print(f'{user_id}\t{username}')
                 return
-            if user_id is None:
-                raise UserError('先にユーザーを作成してください。')
 
+            user_id = args.user_id
+            await users.require_user(user_id)
             actor = getattr(os, 'getuid', getpass.getuser)()
             sessions = await scope.get(SessionService)
             issued = await sessions.issue(user_id)
@@ -42,9 +46,9 @@ async def run(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='accounts', description='アカウント管理CLI')
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('create-user', help='初回ユーザーを作成').add_argument('username')
-    commands.add_parser('status', help='ユーザーの作成状態を表示')
-    commands.add_parser('issue-session', help='通常セッションを発行し、秘密のIDを一度だけ表示')
+    commands.add_parser('create-user', help='ユーザーを作成').add_argument('username')
+    commands.add_parser('status', help='ユーザーのUUIDと名前を表示')
+    commands.add_parser('issue-session', help='通常セッションを発行し、秘密のIDを一度だけ表示').add_argument('user_id', type=UUID)
     args = parser.parse_args(argv)
     try:
         asyncio.run(run(args))
