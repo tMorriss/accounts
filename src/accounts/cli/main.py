@@ -32,7 +32,7 @@ async def run(args: argparse.Namespace) -> None:
                 return
 
             user_id = args.user_id
-            await users.require_user(user_id)
+            await users.check_exists(user_id)
             actor = getattr(os, 'getuid', getpass.getuser)()
             sessions = await scope.get(SessionService)
             issued = await sessions.issue(user_id)

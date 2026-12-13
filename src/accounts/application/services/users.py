@@ -25,7 +25,8 @@ class UserService:
         async with self._transaction() as repository:
             return await repository.list_users()
 
-    async def require_user(self, user_id: UUID) -> None:
+    async def check_exists(self, user_id: UUID) -> None:
+        """指定したユーザーが存在しない場合はUserErrorを送出する。"""
         async with self._transaction() as repository:
             if not await repository.exists(user_id):
                 raise UserError('指定したユーザーが存在しません。')
