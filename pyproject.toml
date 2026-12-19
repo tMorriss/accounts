@@ -9,11 +9,11 @@ description = "個人用アカウント管理基盤"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "asyncmy==0.2.18",
-    "dishka>=1.10,<2",
-    "fastapi>=0.165,<1",
-    "pydantic-settings>=2.16,<3",
-    "uvicorn[standard]>=0.55,<1",
+    "asyncmy>=0.3.0,<0.4",
+    "dishka>=1.10.1,<2",
+    "fastapi>=0.168.3,<0.169",
+    "pydantic-settings>=2.16.4,<3",
+    "uvicorn[standard]>=0.58.0,<0.59",
     "webauthn>=3.1.0,<4",
 ]
 
@@ -21,11 +21,11 @@ dependencies = [
 accounts = "accounts.cli.main:main"
 
 [dependency-groups]
-lint = ["ruff>=0.17,<0.18"]
+lint = ["ruff>=0.17.8,<0.18"]
 test = [
-    "coverage==7.18.0",
-    "pytest==9.2.0",
-    "pytest-cov==7.1.0",
+    "coverage>=7.18.0,<8",
+    "pytest>=9.2.0,<10",
+    "pytest-cov>=7.1.0,<8",
 ]
 
 [tool.hatch.build.targets.wheel]
