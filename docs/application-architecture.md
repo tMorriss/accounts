@@ -206,7 +206,7 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 ### 計画PR 07のWebAuthn検証境界
 
-2026年12月19日に公式README、v3.1.0の実装とリリース履歴、PyPIの配布情報を確認した。2026年9月25日の3.0.1に続き、2026年12月18日に3.1.0が公開されている。上流はPython 3.10以上をサポートする。`webauthn==3.1.0`を直接依存とし、解決した依存を`uv.lock`で固定する。[公式README](https://github.com/duo-labs/py_webauthn/tree/v3.1.0#readme)・[公式リリース](https://github.com/duo-labs/py_webauthn/releases/tag/v3.1.0)・[PyPI](https://pypi.org/project/webauthn/3.1.0/)
+2026年12月19日に公式README、v3.1.0の実装とリリース履歴、PyPIの配布情報を確認した。2026年9月25日の3.0.1に続き、2026年12月18日に3.1.0が公開されている。上流はPython 3.10以上をサポートする。確認済みの3.1.0を下限とする互換範囲`webauthn>=3.1.0,<4`を宣言し、解決した3.1.0を`uv.lock`で固定する。[公式README](https://github.com/duo-labs/py_webauthn/tree/v3.1.0#readme)・[公式リリース](https://github.com/duo-labs/py_webauthn/releases/tag/v3.1.0)・[PyPI](https://pypi.org/project/webauthn/3.1.0/)
 
 認証と登録で共有するアダプターに、同じ設定済みRP IDとHTTPS origin一覧を渡す。同期の応答解析と検証は`asyncio.to_thread()`で実行する。options生成はDBへ保存済みのnonceを使い、ブラウザーには照合用のchallenge IDとWebAuthn optionsを返す。登録optionsのアカウント情報は認証済みsessionとサーバー側のユーザー情報から作る。登録応答の返却値は保存用の公開鍵等に限定する。送信された応答やライブラリ例外の詳細はログへ出さない。
 
