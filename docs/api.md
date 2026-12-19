@@ -9,6 +9,13 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 - WebAuthn options発行時にchallengeをDBへ保存する。challengeは全ceremonyで60秒有効、一回限り。ブラウザーが返すWebAuthn応答をサーバー側で検証する。ログイン時はcredential IDからサーバー側で所有者を引き、応答の`userHandle`を照合する。
 - JSON APIの状態変更にはCSRF防御を要求する。
 
+## パスキーログイン
+
+両方のPOSTで許可されたHTTPSの `Origin` が必須。欠落・重複・不一致は処理前に403で拒否する。
+
+1. `POST /api/authentication/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。ブラウザーでは `PublicKeyCredential.parseRequestOptionsFromJSON(public_key)` で変換して `navigator.credentials.get` の `publicKey` に渡す。
+2. `POST /api/authentication/verify` に `challenge_id` と `assertion`（取得したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。成功時は204で新規Cookieを設定する。認証失敗時は401でCookieを消去し、optionsからやり直す。どちらも本文は空で、内部処理エラーは詳細を含まない500となる。
+
 ## ログイン試行の制限超過
 
 ログイン開始・完了の両APIは[レート制限](architecture.md#ログイン試行のレート制限)を超えると、プロキシが一律にHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。

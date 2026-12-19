@@ -1,0 +1,132 @@
+import asyncio
+import json
+from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
+
+import pytest
+from test_main import set_environment
+from test_webauthn import CREDENTIAL_ID, ORIGIN, RP_ID, SESSION, assertion, decode
+from test_webauthn import private_key as private_key
+from test_webauthn import public_key as public_key
+
+from accounts.config import Settings
+from accounts.domain.session_id import SessionId
+from accounts.infrastructure import database
+
+
+@pytest.fixture
+def endpoint(monkeypatch):
+    set_environment(monkeypatch)
+    monkeypatch.setenv('WEBAUTHN_ORIGINS', ORIGIN)
+    monkeypatch.setenv('WEBAUTHN_RP_ID', RP_ID)
+    from accounts.main import create_app
+
+    pool = MagicMock(wait_closed=AsyncMock())
+    connection = MagicMock(begin=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
+    pool.acquire.return_value.__aenter__.return_value = connection
+    connection.cursor.return_value.__aenter__.return_value = cursor
+    monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
+    app = create_app(Settings())
+
+    async def post(path, body=None, origin=ORIGIN):
+        headers = [
+            (b'origin', origin.encode()),
+            (b'user-agent', b'test'),
+            (b'sec-ch-ua-platform-version', b'123'),
+            (b'x-forwarded-for', b'192.0.2.1'),
+            (b'cookie', b'__Secure-auth=old'),
+        ]
+        scope = dict(
+            type='http', method='POST', path='/api/authentication/' + path, headers=headers, query_string=b'', client=('127.0.0.1', 80)
+        )
+        receive = AsyncMock(return_value={'type': 'http.request', 'body': json.dumps(body).encode()})
+        send = AsyncMock()
+        await app(scope, receive, send)
+        start, end = [call.args[0] for call in send.await_args_list]
+        return start['status'], dict(start['headers']), end['body']
+
+    return app, post, cursor, connection
+
+
+@pytest.mark.parametrize(
+    'case', ['success', 'zero', 'unknown', 'deleted', 'owner', 'key', 'counter', 'eligible', 'replay', 'rollback', 'missing']
+)
+def test_login(endpoint, private_key, public_key, case):
+    app, post, cursor, connection = endpoint
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            status, headers, data = await post('options')
+            assert status == 200 and headers[b'cache-control'] == b'no-store'
+            assert b'Sec-CH-UA-Platform-Version' in headers[b'accept-ch']
+            options = json.loads(data)
+            nonce = decode(options['public_key']['challenge'])
+            params = cursor.execute.await_args_list[0].args[1]
+            assert params[:3] == (UUID(options['challenge_id']).hex, nonce.hex(), 'authentication')
+            challenge = (nonce, 'authentication', None, None, *params[-2:])
+            owner = SESSION.user_id.bytes
+            credential = (owner, public_key, 0, None)
+            current = {
+                'deleted': None,
+                'owner': (bytes(16), public_key, 0, None),
+                'key': (owner, b'other', 0, None),
+                'counter': (owner, public_key, 2, 1),
+                'eligible': (owner, public_key, 0, 0),
+            }.get(case, credential)
+            count = 0 if case == 'zero' else 2
+            body = {'challenge_id': options['challenge_id'], 'user_id': str(UUID(int=0))}
+            if case != 'missing':
+                body['assertion'] = json.loads(assertion(private_key, nonce, count=count))
+            rows = [challenge, None if case == 'unknown' else credential, None if case == 'replay' else challenge, current]
+            if case == 'missing':
+                rows = [challenge, challenge]
+            cursor.fetchone.side_effect = rows
+
+            async def execute(query, params):
+                if case == 'rollback' and 'INSERT INTO `session`' in query:
+                    raise RuntimeError('internal')
+
+            cursor.execute.side_effect = execute
+            status, headers, data = await post('verify', body)
+            cookie = headers[b'set-cookie'].decode()
+            assert not data and 'HttpOnly' in cookie and 'Secure' in cookie and 'SameSite=lax' in cookie
+            queries = [call.args for call in cursor.execute.await_args_list]
+            assert any('DELETE FROM `challenge` WHERE `challenge_id`' in q for q, _ in queries) == (case != 'replay')
+            writes = [p for q, p in queries if 'INSERT INTO `session`' in q]
+            if case in ('success', 'zero'):
+                assert status == 204
+                assert any('FROM `credential`' in q and 'FOR UPDATE' in q for q, _ in queries)
+                (update,) = [p for q, p in queries if 'UPDATE `credential`' in q]
+                assert update[:2] == (True, count) and update[3] == CREDENTIAL_ID.hex()
+                (session,) = writes
+                token = SessionId.from_encoded(cookie.split(';')[0].split('=')[1])
+                assert session[1:3] == (token.hash().hex(), SESSION.user_id.hex)
+                assert (session[5], session[10], session[-1]) == ('test', '123', '7f000001')
+                cursor.fetchone.side_effect = [None]
+                assert (await post('verify', body))[0] == 401
+            else:
+                assert b'Max-Age=0' in headers[b'set-cookie']
+                if case == 'rollback':
+                    assert status == 500
+                    connection.rollback.assert_awaited_once()
+                else:
+                    assert status == 401 and not writes
+        assert any('DELETE FROM `session`' in call.args[0] for call in cursor.execute.await_args_list) == (case in ('success', 'zero'))
+
+    asyncio.run(exercise())
+
+
+def test_errors_and_origin(endpoint):
+    app, post, cursor, connection = endpoint
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            assert (await post('options', origin='https://other.example'))[0] == 403
+            assert (await post('verify', {}))[0] == 401
+            cursor.execute.assert_not_awaited()
+            cursor.execute.side_effect = RuntimeError('internal')
+            assert (await post('options'))[::2] == (500, b'')
+            assert 'requestBody' in app.openapi()['paths']['/api/authentication/verify']['post']
+
+    asyncio.run(exercise())
