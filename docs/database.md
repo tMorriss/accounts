@@ -24,16 +24,18 @@
 | `credential_id` | `VARBINARY(1024)` | NOT NULL | はい | はい（PK） | — | — | — | WebAuthn credential ID |
 | `user_id` | `BINARY(16)` | NOT NULL | — | — | はい | `user(user_id)` | — | 所有者 |
 | `public_key` | `BLOB` | NOT NULL | — | — | — | — | — | WebAuthn検証用公開鍵のシリアライズ値 |
-| `sign_count` | `BIGINT UNSIGNED` | NOT NULL | — | — | — | — | — | 認証器カウンター。仕様上ゼロ/非増加があり得るため、単独で拒否条件にしない |
+| `sign_count` | `BIGINT UNSIGNED` | NOT NULL | — | — | — | — | — | 最後に確定した登録・認証応答の認証器カウンター |
 | `transports` | `JSON` | NULL | — | — | — | — | — | ブラウザーが返すtransportヒント |
 | `aaguid` | `BINARY(16)` | NULL | — | — | — | — | — | authenticator識別情報。認証可否の信頼根拠にしない |
 | `backup_eligible` | `BOOLEAN` | NULL | — | — | — | — | — | WebAuthn backup eligibility |
-| `backup_state` | `BOOLEAN` | NULL | — | — | — | — | — | WebAuthn backup state |
+| `backup_state` | `BOOLEAN` | NULL | — | — | — | — | — | 最後に確定した登録・認証応答のバックアップ状態 |
 | `display_name` | `VARCHAR(100)` | NULL | — | — | — | — | — | 利用者向けラベル。登録後は変更しない |
 | `created_at` | `BIGINT UNSIGNED` | NOT NULL | — | — | — | — | — | 登録Unix時刻（秒） |
 | `last_used_at` | `BIGINT UNSIGNED` | NULL | — | — | — | — | — | 最終認証Unix時刻（秒） |
 
 credential IDはグローバル一意制約を置き、`user_id`にindexを置く。秘密鍵は保存しない。credential ID長の上限は選定したWebAuthnライブラリとブラウザー応答に合わせ、切り詰めない。
+
+公開鍵は検証済み登録応答から抽出したCOSEのbytesを保持する。認証時は保存済みの`backup_eligible`が判明していれば応答と照合する。`backup_state`の変化は許容し、認証成功時に署名検証済みの値を保存する。保存値が`NULL`の場合も同じ経路で更新する。`sign_count`は保存値と応答値が両方ゼロなら許容し、いずれかが非ゼロなら応答値が保存値より大きい場合に限り許容する。認証確定時もロックしたcredential行の最新値と照合し、`backup_state`、`sign_count`、`last_used_at`をchallenge消費・session発行と同じトランザクションで保存する。
 
 ## `session`
 

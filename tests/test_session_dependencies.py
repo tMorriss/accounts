@@ -29,6 +29,7 @@ def web_app():
         DATABASE_USER='accounts',
         DATABASE_PASSWORD='test-only',
         WEBAUTHN_RP_ID='example.test',
+        WEBAUTHN_RP_NAME='Test Accounts',
         # HTTPとnullが誤って設定に含まれていても拒否することを確認する。
         WEBAUTHN_ORIGINS=['https://accounts.example.test', 'https://other.example.test', 'http://accounts.example.test', 'null'],
         COOKIE_DOMAIN='example.test',

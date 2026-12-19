@@ -6,7 +6,7 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 
 - 未認証クライアントは`/login`へ案内する。
 - ログイン開始・完了APIを除き、管理APIは有効なCookie sessionを要求する。
-- WebAuthn options発行時にchallengeをDBへ保存する。challengeは全ceremonyで60秒有効、一回限り。ブラウザーが返す全フィールドをライブラリで検証し、クライアント申告のuser IDを認可判断に使わない。
+- WebAuthn options発行時にchallengeをDBへ保存する。challengeは全ceremonyで60秒有効、一回限り。ブラウザーが返すWebAuthn応答をサーバー側で検証する。ログイン時はcredential IDからサーバー側で所有者を引き、応答の`userHandle`を照合する。
 - JSON APIの状態変更にはCSRF防御を要求する。
 
 ## エンドポイント案

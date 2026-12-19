@@ -24,7 +24,7 @@
 
 ## 現在の状態
 
-PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolを追加し、PR 05でsessionの発行・認可・失効と、HTTPの共通認証・CSRF依存を追加した。実装計画のPR 05で[管理CLI](docs/operations.md#管理cli)、PR 06でchallengeの永続化と一回消費を追加した。認証APIと管理画面は後続PRで追加する。
+PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolを追加し、PR 05でsessionの発行・認可・失効と、HTTPの共通認証・CSRF依存を追加した。実装計画のPR 05で[管理CLI](docs/operations.md#管理cli)、PR 06でchallengeの永続化と一回消費、PR 07でWebAuthn認証・登録のoptions生成とサーバー検証を追加した。認証APIと管理画面は後続PRで追加する。
 
 ## ローカル起動（開発用）
 
@@ -43,6 +43,7 @@ $env:DATABASE_NAME = 'accounts'
 $env:DATABASE_USER = 'accounts'
 $env:DATABASE_PASSWORD = 'development-only'
 $env:WEBAUTHN_RP_ID = 'localhost'
+$env:WEBAUTHN_RP_NAME = 'Accounts (development)'
 $env:WEBAUTHN_ORIGINS = 'https://localhost,https://accounts.localhost'
 $env:LOG_LEVEL = 'INFO'
 uv run --locked uvicorn accounts.main:app --app-dir src --reload

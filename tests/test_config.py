@@ -11,6 +11,7 @@ VALID_ENVIRONMENT = {
     'DATABASE_USER': 'accounts',
     'DATABASE_PASSWORD': 'test-only',
     'WEBAUTHN_RP_ID': 'localhost',
+    'WEBAUTHN_RP_NAME': 'Test Accounts',
     'WEBAUTHN_ORIGINS': 'https://localhost',
     'LOG_LEVEL': 'INFO',
 }
@@ -36,6 +37,23 @@ def test_split_webauthn_origins_preserves_a_list() -> None:
     origins = ['https://one.example', 'https://two.example']
 
     assert config.Settings.split_webauthn_origins(origins) is origins
+
+
+def test_load_settings_requires_webauthn_rp_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_valid_environment(monkeypatch)
+    monkeypatch.delenv('WEBAUTHN_RP_NAME', raising=False)
+
+    with pytest.raises(RuntimeError, match='WEBAUTHN_RP_NAME'):
+        config.load_settings()
+
+
+@pytest.mark.parametrize('name', ['', ' \t '])
+def test_load_settings_rejects_blank_webauthn_rp_name(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    set_valid_environment(monkeypatch)
+    monkeypatch.setenv('WEBAUTHN_RP_NAME', name)
+
+    with pytest.raises(RuntimeError, match='WEBAUTHN_RP_NAME'):
+        config.load_settings()
 
 
 def test_load_settings_rejects_empty_origins_without_showing_secret(monkeypatch: pytest.MonkeyPatch) -> None:

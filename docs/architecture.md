@@ -13,12 +13,17 @@ FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセス�
 ## WebAuthn設定
 
 - `WEBAUTHN_RP_ID`: 公開ホスト名（例示値を設定ファイルに実値として置かない）。
+- `WEBAUTHN_RP_NAME`: 登録optionsの`rp.name`に渡す利用者向けのサービス表示名。必須。
 - `WEBAUTHN_ORIGINS`: 許可するHTTPS originのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。
 - `Accept-CH` response headerで`Sec-CH-UA-Full-Version-List`と`Sec-CH-UA-Platform-Version`を要求する。ブラウザーはhintを送らない場合がある。
 - `userVerification`: `required`を初期方針とする。
 - credential作成時はdiscoverable credentialを必須にし、credentialのユーザー検証を要求する。
 - WebAuthn ceremonyごとに暗号学的乱数challengeを生成し、MariaDBに保存する。challengeは全ceremonyで発行から1分で失効し、一回限り使用する。
 - assertionの署名、challenge、origin、RP ID hash、user presence、user verification、credential IDの一致をサーバーで検証する。
+- assertionの認証器カウンターはDBの保存値と照合する。両方ゼロは許容し、いずれかが非ゼロの場合は増加を要求する。
+- ログイン時は許可credential一覧を空にする。credential IDでサーバー側の所有者を特定し、assertionの`userHandle`がその所有者のUUIDの16 byte表現と一致することを確認する。登録optionsでも同じ表現を使う。
+- ブラウザーから受け取る`clientDataJSON.origin`は設定済みHTTPS originと完全一致させ、`crossOrigin`が示すクロスオリジン埋め込みからのceremonyは拒否する。
+- 登録optionsは`residentKey: required`と`attestation: none`を指定する。discoverabilityはブラウザーと認証器の作成条件で要求する。サーバーは登録応答の検証情報を確認し、ブラウザー申告の拡張結果を信頼判定に使わない。attestationの署名を持つ形式はライブラリで検証し、認証器の機種を認可条件に使わない。
 - RP ID変更は既存パスキーを使えなくする可能性があるため、運用上の破壊的変更として扱う。
 
 ## 認証フロー
