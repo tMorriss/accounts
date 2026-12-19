@@ -15,7 +15,7 @@
 - MariaDB、`py_webauthn`、Cookie、proxy headerなど外部仕様との接点はinfrastructureまたはweb境界に閉じる。
 - DB I/Oはasync対応のrepositoryを使う。同期専用のWebAuthn検証はevent loopを塞がない実行境界に隔離する。
 - 依存方向は`web / cli → application → domain`とし、`infrastructure`はapplication/domainのportを実装する。domain/applicationからFastAPI、MariaDB driver、`py_webauthn`の具体型を参照しない。
-- 4つの業務テーブル以外に認証状態を保存する独自テーブルやプロセス内永続状態を作らない。rate limitの状態保存先など、現行仕様で未確定のものは先に仕様を決める。
+- 4つの業務テーブル以外に認証状態を保存する独自テーブルやプロセス内永続状態を作らない。credential登録のrate limitの状態保存先など、現行仕様で未確定のものは先に仕様を決める。
 
 ## パッケージ構成案
 
@@ -218,7 +218,7 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 次は既存仕様から一意に決まらないため、実装時に安全な具体策を選んで根拠を記録するか、重要な外部挙動を固定する必要があれば該当仕様文書を先に更新する。
 
-- レート制限の対象ごとの閾値、期間、状態保存方法
+- credential登録のレート制限の閾値、期間、状態保存方法（ログインは[決定済み](architecture.md#ログイン試行のレート制限)）
 - MariaDBの採用バージョンとPython async driver/ORMの組合せ
 - APIの最終status code、error code、request/response schema
 - user名の正規化・重複時のCLI動作とcredential表示名の入力規則

@@ -9,6 +9,10 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 - WebAuthn options発行時にchallengeをDBへ保存する。challengeは全ceremonyで60秒有効、一回限り。ブラウザーが返すWebAuthn応答をサーバー側で検証する。ログイン時はcredential IDからサーバー側で所有者を引き、応答の`userHandle`を照合する。
 - JSON APIの状態変更にはCSRF防御を要求する。
 
+## ログイン試行の制限超過
+
+ログイン開始・完了の両APIは[レート制限](architecture.md#ログイン試行のレート制限)を超えると、プロキシが一律にHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。
+
 ## エンドポイント案
 
 | Method | Path | 用途 | 認証 |
