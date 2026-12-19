@@ -43,7 +43,7 @@ $env:DATABASE_NAME = 'accounts'
 $env:DATABASE_USER = 'accounts'
 $env:DATABASE_PASSWORD = 'development-only'
 $env:WEBAUTHN_RP_ID = 'localhost'
-$env:WEBAUTHN_RP_NAME = 'Personal Accounts'
+$env:WEBAUTHN_RP_NAME = 'Accounts (development)'
 $env:WEBAUTHN_ORIGINS = 'https://localhost,https://accounts.localhost'
 $env:LOG_LEVEL = 'INFO'
 uv run --locked uvicorn accounts.main:app --app-dir src --reload

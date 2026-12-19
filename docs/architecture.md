@@ -13,7 +13,7 @@ FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセス�
 ## WebAuthn設定
 
 - `WEBAUTHN_RP_ID`: 公開ホスト名（例示値を設定ファイルに実値として置かない）。
-- `WEBAUTHN_RP_NAME`: 登録optionsの`rp.name`に渡す利用者向けのサービス表示名。未設定時は`Personal Accounts`。
+- `WEBAUTHN_RP_NAME`: 登録optionsの`rp.name`に渡す利用者向けのサービス表示名。必須。
 - `WEBAUTHN_ORIGINS`: 許可するHTTPS originのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。
 - `Accept-CH` response headerで`Sec-CH-UA-Full-Version-List`と`Sec-CH-UA-Platform-Version`を要求する。ブラウザーはhintを送らない場合がある。
 - `userVerification`: `required`を初期方針とする。

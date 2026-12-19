@@ -20,6 +20,7 @@ def make_settings() -> Settings:
         DATABASE_USER='accounts',
         DATABASE_PASSWORD='test-only',
         WEBAUTHN_RP_ID='localhost',
+        WEBAUTHN_RP_NAME='Test Accounts',
         WEBAUTHN_ORIGINS=['https://localhost'],
         LOG_LEVEL='INFO',
     )
