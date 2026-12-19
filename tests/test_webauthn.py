@@ -185,7 +185,9 @@ def test_options_and_verified_results_use_pr06_transactions(setup, private_key, 
         assert request['timeout'] == 60_000
         nonce = decode(request['challenge'])
         assert nonce == rows[authentication.challenge_id].challenge_value
-        credential = AuthenticationCredential(result.credential_id, SESSION.user_id, result.public_key, result.backup_eligible)
+        credential = AuthenticationCredential(
+            result.credential_id, SESSION.user_id, result.public_key, sign_count=result.sign_count, backup_eligible=result.backup_eligible
+        )
 
         async def lookup(credential_id):
             assert events[-2:] == ['read', 'commit']
@@ -223,6 +225,9 @@ def test_options_and_verified_results_use_pr06_transactions(setup, private_key, 
         {'encoded_id': 'mismatch'},
         {'malformed': True},
         {'unknown_credential': True},
+        {'stored_count': 7, 'count': 7},
+        {'stored_count': 7, 'count': 6},
+        {'stored_count': 7, 'count': 0},
     ],
 )
 def test_failed_authentication_consumes_challenge(setup, private_key, public_key, change, caplog):
@@ -233,8 +238,11 @@ def test_failed_authentication_consumes_challenge(setup, private_key, public_key
         params = {'challenge': decode(options.public_key['challenge']), **change}
         malformed = params.pop('malformed', False)
         unknown = params.pop('unknown_credential', False)
+        stored_count = params.pop('stored_count', 0)
         response = '秘密の入力' if malformed else assertion(private_key, **params)
-        credential = None if unknown else AuthenticationCredential(CREDENTIAL_ID, SESSION.user_id, public_key, True)
+        credential = (
+            None if unknown else AuthenticationCredential(CREDENTIAL_ID, SESSION.user_id, public_key, stored_count, backup_eligible=True)
+        )
         lookup = AsyncMock(return_value=credential)
 
         assert await service.verify_authentication(options.challenge_id, response, lookup_credential=lookup) is None
@@ -295,12 +303,13 @@ def test_mismatched_or_expired_challenge_cannot_be_consumed(setup, public_key):
     asyncio.run(exercise())
 
 
-def test_zero_counter_and_missing_metadata_are_supported(private_key, public_key):
+@pytest.mark.parametrize(('stored_count', 'response_count'), [(0, 0), (5, 7)])
+def test_valid_counter_and_missing_metadata_are_supported(private_key, public_key, stored_count, response_count):
     adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN], rp_name='Test Accounts')
-    credential = AuthenticationCredential(CREDENTIAL_ID, SESSION.user_id, public_key)
+    credential = AuthenticationCredential(CREDENTIAL_ID, SESSION.user_id, public_key, sign_count=stored_count)
     nonce = b'nonce'
-    verified = asyncio.run(adapter.verify_authentication(assertion(private_key, nonce, count=0), nonce, credential))
-    assert verified.sign_count == 0
+    verified = asyncio.run(adapter.verify_authentication(assertion(private_key, nonce, count=response_count), nonce, credential))
+    assert verified.sign_count == response_count
     assert asyncio.run(adapter.verify_authentication('{', nonce, credential)) is None
     registration = asyncio.run(adapter.verify_registration(attestation(public_key, nonce), nonce))
     assert registration.transports is None

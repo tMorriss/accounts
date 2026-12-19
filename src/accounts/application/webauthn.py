@@ -17,6 +17,7 @@ class AuthenticationCredential:
     credential_id: bytes = field(repr=False)
     user_id: UUID
     public_key: bytes = field(repr=False)
+    sign_count: int
     backup_eligible: bool | None = None
 
 

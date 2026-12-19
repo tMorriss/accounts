@@ -124,7 +124,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 3. serviceが`py_webauthn_adapter`でdiscoverable credential向けoptionsを生成し、options DTOを返す。routeがchallenge値を含むoptionsとopaqueなchallenge IDをブラウザーへ返す。
 4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
 5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
-6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowも再取得して未削除・所有者・検証に用いた公開鍵の整合を確認し、利用情報を更新してから`issue_in_transaction()`で新規session hashを保存する。credential追加ではcredential insertを行う。challenge消費と関連するDB更新は同一transactionで確定する。
+6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowもロックして再取得し、未削除・所有者・検証に用いた公開鍵の整合を確認する。最新の保存済みカウンターと検証済み応答値を再照合し、失敗時はchallenge消費のみを確定する。成功時はカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。credential追加ではcredential insertを行う。challenge消費と関連するDB更新は同一transactionで確定する。
 7. 認証成功処理はcommit後に期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
 > 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
@@ -210,7 +210,7 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 認証と登録で共有するアダプターに、同じ設定済みRP IDとHTTPS origin一覧を渡す。同期の応答解析と検証は`asyncio.to_thread()`で実行する。options生成はDBへ保存済みのnonceを使い、ブラウザーには照合用のchallenge IDとWebAuthn optionsを返す。登録optionsのアカウント情報は認証済みsessionとサーバー側のユーザー情報から作る。登録応答の返却値は保存用の公開鍵等に限定する。送信された応答やライブラリ例外の詳細はログへ出さない。
 
-認証ではcredential IDで後続PRの永続化層から検証用スナップショットを取得し、所有者と公開鍵を使って検証する。既存DB仕様に従い非増加カウンターを単独の拒否条件にしないため、ライブラリの比較基準にはゼロを渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
+認証ではcredential IDで後続PRの永続化層から所有者・公開鍵・保存済みカウンターを含む検証用スナップショットを取得する。保存済みカウンターをライブラリの`credential_current_sign_count`に渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
 
 `WebAuthnService`はPR 06の`ChallengeService`で用途と紐付けを照合し、DBトランザクション外で検証する。無効な応答では一致したchallengeを独立したトランザクションで消費し、期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。成功結果はDB確定前の検証結果であり、後続の認証・登録処理は`consume_in_transaction()`でchallengeを再検査・消費し、credentialやsessionの更新と同時にcommitして初めて成功を確定する。
 

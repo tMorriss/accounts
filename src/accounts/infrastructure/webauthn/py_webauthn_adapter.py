@@ -92,8 +92,7 @@ class PyWebAuthnAdapter(WebAuthn):
                 expected_rp_id=self._rp_id,
                 expected_origin=self._origins,
                 credential_public_key=credential.public_key,
-                # カウンターの非増加だけでは拒否しないDB仕様を維持する。
-                credential_current_sign_count=0,
+                credential_current_sign_count=credential.sign_count,
                 require_user_verification=True,
             )
         except Exception:
