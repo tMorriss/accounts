@@ -212,7 +212,7 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 認証ではcredential IDで後続PRの永続化層から所有者・公開鍵・保存済みカウンターを含む検証用スナップショットを取得する。保存済みカウンターをライブラリの`credential_current_sign_count`に渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
 
-`WebAuthnService`はPR 06の`ChallengeService`で用途と紐付けを照合し、DBトランザクション外で検証する。無効な応答では一致したchallengeを独立したトランザクションで消費し、期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。ログイン用の`authenticate()`は、challenge消費、署名検証済みのバックアップ状態と利用情報の保存、新規session発行を同一トランザクションで確定する。登録の検証結果はDB確定前の結果であり、後続の登録処理は`consume_in_transaction()`でchallengeを消費し、credentialの作成と同時にcommitする。
+`WebAuthnService`はPR 06の`ChallengeService`で用途と紐付けを照合し、DBトランザクション外で検証する。無効な応答では一致したchallengeを独立したトランザクションで消費し、期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。PR 07の認証検証は、署名検証済みの`backup_state`や`sign_count`を含む検証結果を返す。PR 08のログイン確定処理は、challengeの消費、credentialの利用情報の更新、新規sessionの発行を同一トランザクションで確定し、commit後に期限切れsessionの掃除を登録する。PR 09の登録確定処理は、challengeの消費とcredentialの作成を同時にcommitする。
 
 ## 仕様上の未決定事項
 

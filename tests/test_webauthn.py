@@ -4,10 +4,9 @@ import asyncio
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from functools import partial
 from hashlib import sha256
 from json import dumps
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -18,15 +17,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from accounts.application.ports import ChallengeRepository
 from accounts.application.services import challenges
 from accounts.application.services.challenges import ChallengeService
-from accounts.application.services.sessions import SessionService
 from accounts.application.services.webauthn import WebAuthnService
 from accounts.application.webauthn import AuthenticationCredential
 from accounts.domain.models import ChallengeBinding, Session
-from accounts.domain.session_id import SessionId
-from accounts.infrastructure.database import Database
-from accounts.infrastructure.repositories.challenges import challenge_transaction
-from accounts.infrastructure.repositories.credentials import authentication_transaction
-from accounts.infrastructure.repositories.sessions import session_transaction
 from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapter
 
 RP_ID = 'accounts.example.test'
@@ -148,8 +141,7 @@ def setup(monkeypatch):
     repository.delete.side_effect = delete
     challenge_service = ChallengeService(transaction, cleanups.append)
     adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
-    service = WebAuthnService(challenge_service, adapter, MagicMock(spec=SessionService), MagicMock())
-    return service, challenge_service, transaction, rows, cleanups, events, now
+    return WebAuthnService(challenge_service, adapter), challenge_service, transaction, rows, cleanups, events, now
 
 
 def test_options_and_verified_results_use_pr06_transactions(setup, private_key, public_key):
@@ -321,97 +313,3 @@ def test_valid_counter_and_missing_metadata_are_supported(private_key, public_ke
     assert asyncio.run(adapter.verify_authentication('{', nonce, credential)) is None
     registration = asyncio.run(adapter.verify_registration(attestation(public_key, nonce), nonce))
     assert registration.transports is None
-
-
-@pytest.fixture
-def authentication_database(monkeypatch):
-    monkeypatch.setattr(challenges, 'time', lambda: 100)
-    cleanups, events = [], []
-    connection = MagicMock()
-    cursor = connection.cursor.return_value.__aenter__.return_value
-    cursor.fetchone = AsyncMock()
-    connection.begin = AsyncMock(side_effect=lambda: events.append('begin'))
-    connection.commit = AsyncMock(side_effect=lambda: events.append('commit'))
-    connection.rollback = AsyncMock(side_effect=lambda: events.append('rollback'))
-    pool = MagicMock()
-    pool.acquire.return_value.__aenter__.return_value = connection
-    database = Database(pool)
-    challenge_service = ChallengeService(partial(challenge_transaction, database), cleanups.append)
-    sessions = SessionService(partial(session_transaction, database), 2_592_000, SessionId, cleanups.append)
-    adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN], rp_name='Test Accounts')
-    service = WebAuthnService(challenge_service, adapter, sessions, partial(authentication_transaction, database))
-    return service, cursor, cleanups, events
-
-
-@pytest.mark.parametrize(('flags', 'count', 'backup_state', 'eligibility'), [(0x1D, 7, True, 1), (0x0D, 0, False, None)])
-@pytest.mark.parametrize('session_fails', [False, True])
-def test_authentication_saves_verified_backup_state_atomically(
-    authentication_database, private_key, public_key, flags, count, backup_state, eligibility, session_fails
-):
-    service, cursor, cleanups, events = authentication_database
-    nonce = b'test nonce'
-    challenge_row = (nonce, 'authentication', None, None, 100, 160)
-    credential_row = (SESSION.user_id.bytes, public_key, 0, eligibility)
-    cursor.fetchone.side_effect = [challenge_row, credential_row, challenge_row, credential_row]
-
-    async def execute(query, params):
-        query = query.strip()
-        if query.startswith('DELETE'):
-            events.append('consume')
-        if query.startswith('UPDATE'):
-            assert '`backup_state` = %s' in query
-            assert params[:2] == (count, backup_state)
-            assert params[-1] == CREDENTIAL_ID.hex()
-            events.append('update')
-        if query.startswith('INSERT'):
-            assert 'INTO `session`' in query
-            assert params[2] == SESSION.user_id.hex
-            events.append('issue')
-            if session_fails:
-                raise RuntimeError('session書き込み失敗')
-
-    cursor.execute = AsyncMock(side_effect=execute)
-    response = assertion(private_key, nonce, flags=flags, count=count)
-    if session_fails:
-        with pytest.raises(RuntimeError, match='session書き込み失敗'):
-            asyncio.run(service.authenticate(UUID(int=9), response))
-        assert events[-5:] == ['begin', 'consume', 'update', 'issue', 'rollback']
-        assert not cleanups
-    else:
-        issued = asyncio.run(service.authenticate(UUID(int=9), response))
-        assert issued.session.user_id == SESSION.user_id
-        assert events[-5:] == ['begin', 'consume', 'update', 'issue', 'commit']
-        assert len(cleanups) == 1
-
-    credential_reads = [call.args[0] for call in cursor.execute.await_args_list if 'FROM `credential`' in call.args[0]]
-    assert len(credential_reads) == 2
-    assert 'FOR UPDATE' not in credential_reads[0]
-    assert 'FOR UPDATE' in credential_reads[1]
-
-
-@pytest.mark.parametrize('change', ['used', 'removed', 'owner', 'key', 'eligibility', 'counter', 'signature'])
-def test_authentication_skips_backup_update_on_rejection(authentication_database, private_key, public_key, change):
-    service, cursor, cleanups, _ = authentication_database
-    nonce = b'test nonce'
-    challenge_row = (nonce, 'authentication', None, None, 100, 160)
-    credential_row = (SESSION.user_id.bytes, public_key, 0, 1)
-    latest_rows = {
-        'used': [None],
-        'removed': [challenge_row, None],
-        'owner': [challenge_row, (UUID(int=9).bytes, public_key, 0, 1)],
-        'key': [challenge_row, (SESSION.user_id.bytes, b'changed key', 0, 1)],
-        'eligibility': [challenge_row, (SESSION.user_id.bytes, public_key, 0, 0)],
-        'counter': [challenge_row, (SESSION.user_id.bytes, public_key, 7, 1)],
-        'signature': [challenge_row],
-    }
-    cursor.fetchone.side_effect = [challenge_row, credential_row, *latest_rows[change]]
-    cursor.execute = AsyncMock()
-
-    response = assertion(private_key, nonce, count=7, bad_signature=change == 'signature')
-    assert asyncio.run(service.authenticate(UUID(int=9), response)) is None
-
-    operations = [call.args[0].split()[0] for call in cursor.execute.await_args_list]
-    assert 'UPDATE' not in operations
-    assert 'INSERT' not in operations
-    assert operations.count('DELETE') == (0 if change == 'used' else 1)
-    assert not cleanups
