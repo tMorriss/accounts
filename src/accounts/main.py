@@ -9,7 +9,14 @@ from fastapi import FastAPI
 
 from accounts.config import Settings, load_settings
 from accounts.infrastructure.database import Database
-from accounts.infrastructure.di import ApplicationProvider, ChallengeProvider, CleanupProvider, DatabaseProvider, SessionProvider
+from accounts.infrastructure.di import (
+    ApplicationProvider,
+    ChallengeProvider,
+    CleanupProvider,
+    DatabaseProvider,
+    SessionProvider,
+    WebAuthnProvider,
+)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,6 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CleanupProvider(),
         SessionProvider(),
         ChallengeProvider(),
+        WebAuthnProvider(),
         FastapiProvider(),
     )
 

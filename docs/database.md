@@ -35,6 +35,8 @@
 
 credential IDはグローバル一意制約を置き、`user_id`にindexを置く。秘密鍵は保存しない。credential ID長の上限は選定したWebAuthnライブラリとブラウザー応答に合わせ、切り詰めない。
 
+公開鍵は検証済み登録応答から抽出したCOSEのbytesを保持する。認証時は保存済みの`backup_eligible`が判明していれば応答と照合し、`backup_state`は変化を許す。`sign_count`は署名検証済み応答の値を取り出し、カウンターの履歴だけで認証を拒否しない。
+
 ## `session`
 
 | 列 | 型の目安 | NULL制約 | PRIMARY KEY | UNIQUE | INDEX | FOREIGN KEY | CHECK | 用途 |

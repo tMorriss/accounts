@@ -12,6 +12,7 @@ from dishka.integrations.fastapi import FromDishka, inject
 
 from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import SessionService
+from accounts.application.services.webauthn import WebAuthnService
 from accounts.config import Settings
 from accounts.domain.models import ChallengeBinding
 from accounts.domain.session_id import SessionId
@@ -79,6 +80,7 @@ def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.Monkey
             container = app.state.dishka_container
             assert isinstance(await container.get(SessionService), SessionService)
             assert isinstance(await container.get(ChallengeService), ChallengeService)
+            assert isinstance(await container.get(WebAuthnService), WebAuthnService)
             assert await container.get(type[SessionId]) is SessionId
             with pytest.raises(NoFactoryError):
                 await container.get(Pool)

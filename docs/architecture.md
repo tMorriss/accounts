@@ -19,6 +19,9 @@ FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセス�
 - credential作成時はdiscoverable credentialを必須にし、credentialのユーザー検証を要求する。
 - WebAuthn ceremonyごとに暗号学的乱数challengeを生成し、MariaDBに保存する。challengeは全ceremonyで発行から1分で失効し、一回限り使用する。
 - assertionの署名、challenge、origin、RP ID hash、user presence、user verification、credential IDの一致をサーバーで検証する。
+- ログイン時は許可credential一覧を空にする。credential IDでサーバー側の所有者を特定し、assertionの`userHandle`がその所有者のUUIDの16 byte表現と一致することを確認する。登録optionsでも同じ表現を使う。
+- ブラウザーから受け取る`clientDataJSON.origin`は設定済みHTTPS originと完全一致させ、`crossOrigin`が示すクロスオリジン埋め込みからのceremonyは拒否する。
+- 登録optionsは`residentKey: required`と`attestation: none`を指定する。discoverabilityはブラウザーと認証器の作成条件で要求する。サーバーは登録応答の検証情報を確認し、ブラウザー申告の拡張結果を信頼判定に使わない。attestationの署名を持つ形式はライブラリで検証し、認証器の機種を認可条件に使わない。
 - RP ID変更は既存パスキーを使えなくする可能性があるため、運用上の破壊的変更として扱う。
 
 ## 認証フロー
