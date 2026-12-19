@@ -16,6 +16,7 @@ from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure.database import Database, open_database
 from accounts.infrastructure.repositories.challenges import challenge_transaction
+from accounts.infrastructure.repositories.credentials import authentication_transaction
 from accounts.infrastructure.repositories.sessions import session_transaction
 from accounts.infrastructure.repositories.users import user_transaction
 from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapter
@@ -95,5 +96,7 @@ class WebAuthnProvider(Provider):
         return PyWebAuthnAdapter(settings.webauthn_rp_id, settings.webauthn_origins, rp_name=settings.webauthn_rp_name)
 
     @provide(scope=Scope.APP)
-    def get_webauthn_service(self, challenges: ChallengeService, webauthn: WebAuthn) -> WebAuthnService:
-        return WebAuthnService(challenges, webauthn)
+    def get_webauthn_service(
+        self, challenges: ChallengeService, webauthn: WebAuthn, sessions: SessionService, database: Database
+    ) -> WebAuthnService:
+        return WebAuthnService(challenges, webauthn, sessions, partial(authentication_transaction, database))
