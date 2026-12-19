@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     database_user: str = Field(validation_alias='DATABASE_USER', min_length=1)
     database_password: SecretStr = Field(validation_alias='DATABASE_PASSWORD', min_length=1)
     webauthn_rp_id: str = Field(validation_alias='WEBAUTHN_RP_ID', min_length=1)
+    webauthn_rp_name: str = Field(default='Personal Accounts', validation_alias='WEBAUTHN_RP_NAME', pattern=r'\S')
     webauthn_origins: Annotated[list[str], NoDecode] = Field(
         validation_alias='WEBAUTHN_ORIGINS',
         min_length=1,

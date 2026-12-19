@@ -13,6 +13,7 @@ from dishka.integrations.fastapi import FromDishka, inject
 from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.webauthn import WebAuthnService
+from accounts.application.webauthn import WebAuthn
 from accounts.config import Settings
 from accounts.domain.models import ChallengeBinding
 from accounts.domain.session_id import SessionId
@@ -28,6 +29,7 @@ def set_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         'DATABASE_USER': 'accounts',
         'DATABASE_PASSWORD': 'test-only',
         'WEBAUTHN_RP_ID': 'localhost',
+        'WEBAUTHN_RP_NAME': 'テスト用アカウント管理',
         'WEBAUTHN_ORIGINS': 'https://localhost',
         'LOG_LEVEL': 'INFO',
     }
@@ -81,6 +83,9 @@ def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.Monkey
             assert isinstance(await container.get(SessionService), SessionService)
             assert isinstance(await container.get(ChallengeService), ChallengeService)
             assert isinstance(await container.get(WebAuthnService), WebAuthnService)
+            webauthn = await container.get(WebAuthn)
+            options = webauthn.registration_options(b'nonce', 60_000, UUID(int=1), 'owner')
+            assert options['rp'] == {'id': 'localhost', 'name': 'テスト用アカウント管理'}
             assert await container.get(type[SessionId]) is SessionId
             with pytest.raises(NoFactoryError):
                 await container.get(Pool)

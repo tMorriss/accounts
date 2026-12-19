@@ -92,7 +92,7 @@ class ChallengeProvider(Provider):
 class WebAuthnProvider(Provider):
     @provide(scope=Scope.APP)
     def get_webauthn(self, settings: Settings) -> WebAuthn:
-        return PyWebAuthnAdapter(settings.webauthn_rp_id, settings.webauthn_origins)
+        return PyWebAuthnAdapter(settings.webauthn_rp_id, settings.webauthn_origins, rp_name=settings.webauthn_rp_name)
 
     @provide(scope=Scope.APP)
     def get_webauthn_service(self, challenges: ChallengeService, webauthn: WebAuthn) -> WebAuthnService:

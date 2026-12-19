@@ -38,6 +38,22 @@ def test_split_webauthn_origins_preserves_a_list() -> None:
     assert config.Settings.split_webauthn_origins(origins) is origins
 
 
+def test_load_settings_defaults_webauthn_rp_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_valid_environment(monkeypatch)
+    monkeypatch.delenv('WEBAUTHN_RP_NAME', raising=False)
+
+    assert config.load_settings().webauthn_rp_name == 'Personal Accounts'
+
+
+@pytest.mark.parametrize('name', ['', ' \t '])
+def test_load_settings_rejects_blank_webauthn_rp_name(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    set_valid_environment(monkeypatch)
+    monkeypatch.setenv('WEBAUTHN_RP_NAME', name)
+
+    with pytest.raises(RuntimeError, match='WEBAUTHN_RP_NAME'):
+        config.load_settings()
+
+
 def test_load_settings_rejects_empty_origins_without_showing_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     set_valid_environment(monkeypatch)
     monkeypatch.setenv('WEBAUTHN_ORIGINS', ' , , ')

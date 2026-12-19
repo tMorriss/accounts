@@ -32,8 +32,9 @@ MAX_CREDENTIAL_ID_BYTES = 1024
 
 
 class PyWebAuthnAdapter(WebAuthn):
-    def __init__(self, rp_id: str, origins: list[str]) -> None:
+    def __init__(self, rp_id: str, origins: list[str], *, rp_name: str) -> None:
         self._rp_id = rp_id
+        self._rp_name = rp_name
         self._origins = [origin for origin in origins if origin.startswith('https://')]
 
     def authentication_options(self, challenge: bytes, timeout_ms: int) -> dict[str, object]:
@@ -45,7 +46,7 @@ class PyWebAuthnAdapter(WebAuthn):
     def registration_options(self, challenge: bytes, timeout_ms: int, user_id: UUID, username: str) -> dict[str, object]:
         options = generate_registration_options(
             rp_id=self._rp_id,
-            rp_name='Personal Accounts',
+            rp_name=self._rp_name,
             user_id=user_id.bytes,
             user_name=username,
             challenge=challenge,

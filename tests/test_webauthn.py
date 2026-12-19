@@ -140,7 +140,7 @@ def setup(monkeypatch):
     repository.find.side_effect = find
     repository.delete.side_effect = delete
     challenge_service = ChallengeService(transaction, cleanups.append)
-    adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'])
+    adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
     return WebAuthnService(challenge_service, adapter), challenge_service, transaction, rows, cleanups, events, now
 
 
@@ -296,7 +296,7 @@ def test_mismatched_or_expired_challenge_cannot_be_consumed(setup, public_key):
 
 
 def test_zero_counter_and_missing_metadata_are_supported(private_key, public_key):
-    adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN])
+    adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN], rp_name='Test Accounts')
     credential = AuthenticationCredential(CREDENTIAL_ID, SESSION.user_id, public_key)
     nonce = b'nonce'
     verified = asyncio.run(adapter.verify_authentication(assertion(private_key, nonce, count=0), nonce, credential))
