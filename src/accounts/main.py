@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dishka import make_async_container
 from dishka.integrations.fastapi import FastapiProvider, setup_dishka
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from accounts.config import Settings, load_settings
 from accounts.infrastructure.database import Database
@@ -18,6 +20,7 @@ from accounts.infrastructure.di import (
     WebAuthnProvider,
 )
 from accounts.web.routes.authentication import router as authentication_router
+from accounts.web.routes.pages import router as pages_router
 from accounts.web.routes.registration import router as registration_router
 
 
@@ -43,8 +46,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await dishka_container.close()
 
     app = FastAPI(title='Personal Accounts', lifespan=lifespan)
+    app.include_router(pages_router)
     app.include_router(authentication_router)
     app.include_router(registration_router)
+    app.mount('/static', StaticFiles(directory=Path(__file__).with_name('static')), name='static')
     setup_dishka(container=container, app=app)
     return app
 
