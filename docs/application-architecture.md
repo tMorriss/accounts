@@ -123,7 +123,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 2. serviceが認証用challengeを保存・commitし、期限切れchallengeの掃除をアプリケーションのキューに登録する。
 3. serviceが`py_webauthn_adapter`でdiscoverable credential向けoptionsを生成し、options DTOを返す。routeがchallenge値を含むoptionsとopaqueなchallenge IDをブラウザーへ返す。
 4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallenge rowをロックし、期限・ceremony・user/sessionの紐付けが一致する行を削除してcommitする。
-5. challengeの消費を確定してから認証トランザクションを開始する。assertionのcredential IDで対象行を`SELECT ... FOR UPDATE`で取得し、その行の所有者・公開鍵・カウンター・バックアップ適格性を使ってWebAuthn応答を検証する。
+5. challenge消費のトランザクションがcommitした後、別のトランザクションを開始する。assertionのcredential IDで対象行を`SELECT ... FOR UPDATE`で取得し、その行の所有者・公開鍵・カウンター・バックアップ適格性を使ってWebAuthn応答を検証する。
 6. 検証成功時はcredentialの行ロックを保持したまま、同じトランザクションでカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。同じcredentialを使う並行要求はロック取得後に最新の情報で検証する。
 7. 認証成功処理はcommit後に期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
@@ -212,7 +212,7 @@ WebAuthn応答の検証前にInnoDBの明示トランザクション内で主キ
 
 認証ではcredential IDでロックした行から所有者・公開鍵・最新の保存済みカウンターを取得する。保存済みカウンターをライブラリの`credential_current_sign_count`に渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
 
-ログインでは`AuthenticationService`が`ChallengeService.consume()`でchallengeの消費を確定してから認証トランザクションを開始する。`WebAuthnService`はロック済みのcredentialで応答を検証し、署名検証済みの`backup_state`や`sign_count`を返す。期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。認証に成功した場合は同じトランザクションでcredentialの利用情報の更新と新規sessionの発行を確定し、commit後に期限切れsessionの掃除を登録する。登録では`WebAuthnService`がchallengeの消費を確定してからDBトランザクション外で応答を検証し、検証成功後にcredentialの作成をcommitする。
+ログインでは`AuthenticationService`が消費済みのchallenge値を`WebAuthnService`に渡す。`WebAuthnService`は呼び出し側のトランザクションでロックしたcredentialを使って応答を検証し、署名検証済みの`backup_state`や`sign_count`を返す。ログインと登録それぞれのトランザクション境界は[ログイン](#ログイン)と[credential登録](#credential登録)を参照する。
 
 ## 仕様上の未決定事項
 
