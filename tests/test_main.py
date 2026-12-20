@@ -233,7 +233,7 @@ def test_management_page_and_static_files(monkeypatch: pytest.MonkeyPatch, main_
             assert headers[b'cache-control'] == b'no-store'
             assert b"frame-ancestors 'none'" in headers[b'content-security-policy']
             assert b'set-cookie' not in headers
-            assert '<h1>アカウント管理</h1>' in body.decode()
+            assert '<h1 class="title">アカウント管理</h1>' in body.decode()
             assert b'href="/static/accounts.css"' in body
             assert session_id.encode().encode() not in body
 
