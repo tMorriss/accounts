@@ -18,6 +18,7 @@ from accounts.infrastructure.di import (
     WebAuthnProvider,
 )
 from accounts.web.routes.authentication import router as authentication_router
+from accounts.web.routes.registration import router as registration_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title='Personal Accounts', lifespan=lifespan)
     app.include_router(authentication_router)
+    app.include_router(registration_router)
     setup_dishka(container=container, app=app)
     return app
 

@@ -22,6 +22,12 @@ class MariaDBUserRepository:
             await cursor.execute('SELECT 1 FROM `user` WHERE `user_id` = UNHEX(%s)', (user_id.hex,))
             return await cursor.fetchone() is not None
 
+    async def find_username(self, user_id: UUID) -> str | None:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute('SELECT `username` FROM `user` WHERE `user_id` = UNHEX(%s)', (user_id.hex,))
+            row = await cursor.fetchone()
+        return row[0] if row is not None else None
+
     async def insert(self, user_id: UUID, username: str, created_at: int) -> bool:
         async with self._connection.cursor() as cursor:
             try:
