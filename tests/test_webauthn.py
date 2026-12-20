@@ -19,7 +19,7 @@ from accounts.application.services import challenges
 from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.webauthn import WebAuthnService
 from accounts.application.webauthn import AuthenticationCredential
-from accounts.domain.models import ChallengeBinding, Session
+from accounts.domain.models import Session
 from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapter
 
 RP_ID = 'accounts.example.test'
@@ -123,8 +123,8 @@ def setup(monkeypatch):
     async def insert(challenge):
         rows[challenge.challenge_id] = challenge
 
-    async def find(challenge_id, *, for_update=False):
-        events.append('lock' if for_update else 'read')
+    async def find_for_update(challenge_id):
+        events.append('lock')
         return rows.get(challenge_id)
 
     async def delete(challenge_id):
@@ -137,15 +137,15 @@ def setup(monkeypatch):
         events.append('commit')
 
     repository.insert.side_effect = insert
-    repository.find.side_effect = find
+    repository.find_for_update.side_effect = find_for_update
     repository.delete.side_effect = delete
     challenge_service = ChallengeService(transaction, cleanups.append)
     adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
-    return WebAuthnService(challenge_service, adapter), challenge_service, transaction, rows, cleanups, events, now
+    return WebAuthnService(challenge_service, adapter), rows, cleanups, events, now
 
 
-def test_options_and_verified_results_use_pr06_transactions(setup, private_key, public_key):
-    service, challenges, transaction, rows, cleanups, events, _ = setup
+def test_options_and_verified_results_use_consumed_challenges(setup, private_key, public_key):
+    service, rows, cleanups, events, _ = setup
 
     async def exercise():
         registration = await service.registration_options(session=SESSION, username='owner')
@@ -169,12 +169,7 @@ def test_options_and_verified_results_use_pr06_transactions(setup, private_key, 
         assert result.aaguid == UUID(int=3)
         assert result.sign_count == 0 and result.backup_eligible and result.backup_state
         assert result.transports == ('internal',)
-        assert registration.challenge_id in rows
-
-        async with transaction() as repository:
-            assert await challenges.consume_in_transaction(
-                repository, registration.challenge_id, binding=ChallengeBinding.registration(SESSION)
-            )
+        assert registration.challenge_id not in rows
         assert await service.verify_registration(registration.challenge_id, '', session=SESSION) is None
 
         authentication = await service.authentication_options()
@@ -190,7 +185,8 @@ def test_options_and_verified_results_use_pr06_transactions(setup, private_key, 
         )
 
         async def lookup(credential_id):
-            assert events[-2:] == ['read', 'commit']
+            assert events[-3:] == ['begin', 'lock', 'commit']
+            assert authentication.challenge_id not in rows
             assert credential_id == CREDENTIAL_ID
             return credential
 
@@ -198,9 +194,6 @@ def test_options_and_verified_results_use_pr06_transactions(setup, private_key, 
         verified = await service.verify_authentication(authentication.challenge_id, response, lookup_credential=lookup)
         assert verified.credential is credential
         assert verified.sign_count == 7 and verified.backup_eligible and verified.backup_state
-        async with transaction() as repository:
-            binding = ChallengeBinding.authentication()
-            assert await challenges.consume_in_transaction(repository, authentication.challenge_id, binding=binding)
         assert await service.verify_authentication(authentication.challenge_id, response, lookup_credential=lookup) is None
 
     asyncio.run(exercise())
@@ -231,7 +224,7 @@ def test_options_and_verified_results_use_pr06_transactions(setup, private_key, 
     ],
 )
 def test_failed_authentication_consumes_challenge(setup, private_key, public_key, change, caplog):
-    service, _, _, rows, _, events, _ = setup
+    service, rows, _, events, _ = setup
 
     async def exercise():
         options = await service.authentication_options()
@@ -269,7 +262,7 @@ def test_failed_authentication_consumes_challenge(setup, private_key, public_key
     ],
 )
 def test_failed_registration_consumes_challenge(setup, public_key, change):
-    service, _, _, rows, _, _, _ = setup
+    service, rows, _, _, _ = setup
 
     async def exercise():
         options = await service.registration_options(session=SESSION, username='owner')
@@ -285,7 +278,7 @@ def test_failed_registration_consumes_challenge(setup, public_key, change):
 
 
 def test_mismatched_or_expired_challenge_cannot_be_consumed(setup, public_key):
-    service, _, _, rows, _, _, now = setup
+    service, rows, _, _, now = setup
 
     async def exercise():
         options = await service.registration_options(session=SESSION, username='owner')

@@ -137,7 +137,7 @@ PR 10は認可済みの空の管理画面シェルと共通フロントエンド
 
 **チャットに貼る指示**
 
-> 共通指示と必読仕様を確認し、PR 08だけを実装してください。`POST /api/authentication/options`と`POST /api/authentication/verify`を実装してください。optionsはdiscoverable認証challengeをDBへcommitしてから掃除をアプリケーションのキューに登録し、verifyはchallengeを一度だけ消費し、ブラウザー申告user IDに頼らずcredential所有者を特定・検証してください。検証成功時はchallenge消費・credential更新・新規session発行を同一トランザクションで確定します。commit後に期限切れsession掃除をアプリケーションのキューに登録します。既存IDの昇格は行いません。一般化エラー、失敗時Cookie消去、成功時の指定Cookie属性、UA/allowlist UA-CH/IPスナップショットも反映してください。ログイン画面はこのPRに含めないでください。
+> 共通指示と必読仕様を確認し、PR 08だけを実装してください。`POST /api/authentication/options`と`POST /api/authentication/verify`を実装してください。optionsはdiscoverable認証challengeをDBへcommitしてから掃除をアプリケーションのキューに登録し、verifyはchallengeを一度だけ消費し、ブラウザー申告user IDに頼らずcredential所有者を特定・検証してください。challengeの消費を応答検証前に確定します。検証成功時はcredential更新と新規session発行を同一トランザクションで確定します。commit後に期限切れsession掃除をアプリケーションのキューに登録します。既存IDの昇格は行いません。一般化エラー、失敗時Cookie消去、成功時の指定Cookie属性、UA/allowlist UA-CH/IPスナップショットも反映してください。ログイン画面はこのPRに含めないでください。
 
 **完了条件**: 認証検証はすべてサーバー側で、credential有無を外部へ区別して漏らさない。
 
@@ -151,7 +151,7 @@ PR 10は認可済みの空の管理画面シェルと共通フロントエンド
 
 **チャットに貼る指示**
 
-> 共通指示と必読仕様を確認し、PR 09だけを実装してください。認証済みユーザーの`POST /api/credentials/options`と`POST /api/credentials/verify`を実装してください。初回登録も通常の登録経路とし、challengeをuserと発行時session hashに紐付けて60秒・一回限りにします。discoverable credentialとuser verificationを必須にし、公開鍵等の検証情報だけを保存してください。表示名は登録時のみ指定し、秘密鍵は保存しないでください。challenge消費とcredential作成を同一トランザクションで行い、検証失敗は一般化してください。画面はまだ実装しないでください。
+> 共通指示と必読仕様を確認し、PR 09だけを実装してください。認証済みユーザーの`POST /api/credentials/options`と`POST /api/credentials/verify`を実装してください。初回登録も通常の登録経路とし、challengeをuserと発行時session hashに紐付けて60秒・一回限りにします。discoverable credentialとuser verificationを必須にし、公開鍵等の検証情報だけを保存してください。表示名は登録時のみ指定し、秘密鍵は保存しないでください。challengeの消費を応答検証前に確定し、検証成功後にcredentialを作成してください。検証失敗は一般化してください。画面はまだ実装しないでください。
 
 **完了条件**: 初回と追加登録で例外的なbootstrap route/tokenを作らず、セッション認証を要求する。
 

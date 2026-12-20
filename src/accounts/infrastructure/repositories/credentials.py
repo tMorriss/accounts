@@ -9,7 +9,6 @@ from asyncmy.errors import IntegrityError
 from accounts.application.ports import LoginRepositories, RegistrationRepositories
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration
 from accounts.infrastructure.database import Database
-from accounts.infrastructure.repositories.challenges import MariaDBChallengeRepository
 from accounts.infrastructure.repositories.sessions import MariaDBSessionRepository
 
 
@@ -78,14 +77,10 @@ class MariaDBCredentialRepository:
 @asynccontextmanager
 async def login_transaction(database: Database) -> AsyncIterator[LoginRepositories]:
     async with database.transaction() as connection:
-        yield LoginRepositories(
-            MariaDBChallengeRepository(connection), MariaDBCredentialRepository(connection), MariaDBSessionRepository(connection)
-        )
+        yield LoginRepositories(MariaDBCredentialRepository(connection), MariaDBSessionRepository(connection))
 
 
 @asynccontextmanager
 async def registration_transaction(database: Database) -> AsyncIterator[RegistrationRepositories]:
     async with database.transaction() as connection:
-        yield RegistrationRepositories(
-            MariaDBChallengeRepository(connection), MariaDBCredentialRepository(connection), MariaDBSessionRepository(connection)
-        )
+        yield RegistrationRepositories(MariaDBCredentialRepository(connection), MariaDBSessionRepository(connection))

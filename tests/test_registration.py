@@ -113,11 +113,12 @@ def test_challenge_id_must_be_a_json_string(endpoint):
         'wrong_session',
         'expired',
         'revoked',
+        'session_expired',
         'replay',
         'rollback',
     ],
 )
-def test_registration(endpoint, public_key, case):
+def test_registration(endpoint, public_key, case, monkeypatch):
     app, post, cursor, connection = endpoint
 
     async def exercise():
@@ -154,16 +155,14 @@ def test_registration(endpoint, public_key, case):
             binding = SESSION_ID.hash() if case != 'wrong_session' else bytes(32)
             deadline = 100 if case == 'expired' else 160
             challenge = (nonce, 'registration', USER_ID.bytes, binding, 90, deadline)
-            rows = [SESSION_ROW, challenge, SESSION_ROW, challenge]
-            if case == 'revoked':
-                rows[2] = None
-            if case == 'replay':
-                rows[3] = None
-            if case == 'invalid':
-                rows = [SESSION_ROW, challenge, challenge]
-            if case == 'name_too_long':
-                rows = [SESSION_ROW, challenge]
-            cursor.fetchone.side_effect = rows
+            cursor.fetchone.side_effect = [
+                SESSION_ROW,
+                None if case == 'replay' else challenge,
+                None if case == 'revoked' else SESSION_ROW,
+            ]
+            if case == 'session_expired':
+                clock = iter((100, SESSION_ROW[-1]))
+                monkeypatch.setattr(registration, 'time', clock.__next__)
 
             async def execute(query, params):
                 if 'INSERT INTO `credential`' in query:
@@ -179,7 +178,7 @@ def test_registration(endpoint, public_key, case):
             calls = [c.args for c in cursor.execute.await_args_list]
             deletes = [q for q, _ in calls if 'DELETE FROM `challenge` WHERE `challenge_id`' in q]
             inserts = [p for q, p in calls if 'INSERT INTO `credential`' in q]
-            assert bool(deletes) == (case in ('first', 'additional', 'duplicate', 'invalid', 'name_too_long', 'rollback'))
+            assert len(deletes) == (0 if case in ('malformed', 'wrong_session', 'expired', 'replay') else 1)
             assert bool(inserts) == (case in ('first', 'additional', 'duplicate', 'rollback'))
 
             if case in ('first', 'additional'):
@@ -197,8 +196,8 @@ def test_registration(endpoint, public_key, case):
                     body.get('display_name'),
                     100,
                 )
-                locked = [q for q, _ in calls if 'FOR UPDATE' in q]
-                assert 'FROM `session`' in locked[0] and 'FROM `challenge`' in locked[1]
+                challenge_lock, session_lock = [q for q, _ in calls if 'FOR UPDATE' in q]
+                assert 'FROM `challenge`' in challenge_lock and 'FROM `session`' in session_lock
             elif case == 'rollback':
                 assert status == 500 and data == b''
                 connection.rollback.assert_awaited_once()

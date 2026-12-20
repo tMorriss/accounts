@@ -58,6 +58,6 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 ## エラー
 
 - 認証失敗は一般化したエラーとして返し、credential IDの存在を漏らさない。
-- challenge期限切れ・再利用・期待するceremonyとの不一致は拒否し、新しいoptionsから再試行させる。
+- challenge期限切れ・再利用・期待するceremonyとの不一致は拒否し、新しいoptionsから再試行させる。期限と紐付けを満たすchallengeはWebAuthn応答の検証前に消費する。その後の検証やDB更新が失敗した場合も、新しいoptionsから再試行する。
 - 最後のcredential削除要求には、CLI復旧を案内する安全なメッセージを返す。
 - DBや暗号ライブラリの内部エラー、stack trace、秘密値はクライアントへ返さない。

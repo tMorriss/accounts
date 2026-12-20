@@ -16,7 +16,7 @@ type CleanupScheduler = Callable[[Cleanup], None]
 class ChallengeRepository(Protocol):
     async def delete_expired(self, now: int) -> None: ...
     async def insert(self, challenge: Challenge) -> None: ...
-    async def find(self, challenge_id: UUID, *, for_update: bool = False) -> Challenge | None: ...
+    async def find_for_update(self, challenge_id: UUID) -> Challenge | None: ...
     async def delete(self, challenge_id: UUID) -> None: ...
 
 
@@ -51,7 +51,6 @@ class CredentialRepository(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class LoginRepositories:
-    challenges: ChallengeRepository
     credentials: CredentialRepository
     sessions: SessionRepository
 
@@ -65,7 +64,6 @@ class RegistrationCredentialRepository(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class RegistrationRepositories:
-    challenges: ChallengeRepository
     credentials: RegistrationCredentialRepository
     sessions: SessionRepository
 

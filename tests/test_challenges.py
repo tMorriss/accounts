@@ -109,26 +109,16 @@ def test_issue_requires_explicit_binding(service_and_repository):
     assert repository.mock_calls == []
 
 
-def test_pending_lookup_does_not_lock_or_delete(monkeypatch, service_and_repository):
-    service, repository, _ = service_and_repository
-    monkeypatch.setattr(challenges, 'time', lambda: 100)
-    repository.find.return_value = REGISTRATION
-
-    assert asyncio.run(service.find_pending(CHALLENGE_ID, binding=ChallengeBinding.registration(SESSION))) == REGISTRATION
-    repository.find.assert_awaited_once_with(CHALLENGE_ID, for_update=False)
-    repository.delete.assert_not_awaited()
-
-
 def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repository):
     service, repository, _ = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 159)
-    repository.find.side_effect = [AUTHENTICATION, None]
+    repository.find_for_update.side_effect = [AUTHENTICATION, None]
 
     binding = ChallengeBinding.authentication()
     assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) == AUTHENTICATION
     assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) is None
-    assert [call[0] for call in repository.mock_calls] == ['find', 'delete', 'find']
-    repository.find.assert_awaited_with(CHALLENGE_ID, for_update=True)
+    assert [call[0] for call in repository.mock_calls] == ['find_for_update', 'delete', 'find_for_update']
+    repository.find_for_update.assert_awaited_with(CHALLENGE_ID)
     repository.delete.assert_awaited_once_with(CHALLENGE_ID)
 
 
@@ -147,11 +137,11 @@ def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, serv
     service, repository, _ = service_and_repository
 
     def clock():
-        repository.find.assert_awaited_once_with(CHALLENGE_ID, for_update=True)
+        repository.find_for_update.assert_awaited_once_with(CHALLENGE_ID)
         return now
 
     monkeypatch.setattr(challenges, 'time', clock)
-    repository.find.return_value = challenge
+    repository.find_for_update.return_value = challenge
 
     assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) is None
     repository.delete.assert_not_awaited()
@@ -180,19 +170,19 @@ def test_repository_inserts_binary_values_with_bound_parameters(challenge, conne
 
 
 @pytest.mark.parametrize(
-    ('challenge', 'user_id', 'session_hash', 'for_update'),
-    [(AUTHENTICATION, None, None, False), (REGISTRATION, SESSION.user_id.bytes, SESSION.session_id_hash, True)],
+    ('challenge', 'user_id', 'session_hash'),
+    [(AUTHENTICATION, None, None), (REGISTRATION, SESSION.user_id.bytes, SESSION.session_id_hash)],
 )
-def test_repository_maps_rows_and_chooses_locking_read(challenge, user_id, session_hash, for_update, connection_and_cursor):
+def test_repository_maps_rows_with_locking_read(challenge, user_id, session_hash, connection_and_cursor):
     connection, cursor = connection_and_cursor
     repository = MariaDBChallengeRepository(connection)
     cursor.fetchone.side_effect = [(b'\x00\xff', challenge.binding.ceremony_type, user_id, session_hash, 100, 160), None]
 
-    assert asyncio.run(repository.find(CHALLENGE_ID, for_update=for_update)) == challenge
+    assert asyncio.run(repository.find_for_update(CHALLENGE_ID)) == challenge
     sql, params = cursor.execute.await_args.args
-    assert ('FOR UPDATE' in sql) is for_update
+    assert 'FOR UPDATE' in sql
     assert params == (CHALLENGE_ID.hex,)
-    assert asyncio.run(repository.find(CHALLENGE_ID)) is None
+    assert asyncio.run(repository.find_for_update(CHALLENGE_ID)) is None
 
 
 def test_transaction_repository_deletes_by_expiry_and_id(connection_and_cursor):

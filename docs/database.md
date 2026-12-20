@@ -35,7 +35,7 @@
 
 credential IDはグローバル一意制約を置き、`user_id`にindexを置く。秘密鍵は保存しない。credential ID長の上限は選定したWebAuthnライブラリとブラウザー応答に合わせ、切り詰めない。
 
-公開鍵は検証済み登録応答から抽出したCOSEのbytesを保持する。認証時は保存済みの`backup_eligible`が判明していれば応答と照合する。`backup_state`の変化は許容し、認証成功時に署名検証済みの値を保存する。保存値が`NULL`の場合も同じ経路で更新する。`sign_count`は保存値と応答値が両方ゼロなら許容し、いずれかが非ゼロなら応答値が保存値より大きい場合に限り許容する。認証確定時もロックしたcredential行の最新値と照合し、`backup_state`、`sign_count`、`last_used_at`をchallenge消費・session発行と同じトランザクションで保存する。
+公開鍵は検証済み登録応答から抽出したCOSEのbytesを保持する。認証時は保存済みの`backup_eligible`が判明していれば応答と照合する。`backup_state`の変化は許容し、認証成功時に署名検証済みの値を保存する。保存値が`NULL`の場合も同じ経路で更新する。`sign_count`は保存値と応答値が両方ゼロなら許容し、いずれかが非ゼロなら応答値が保存値より大きい場合に限り許容する。認証確定時もロックしたcredential行の最新値と照合し、`backup_state`、`sign_count`、`last_used_at`をsession発行と同じトランザクションで保存する。
 
 ## `session`
 
@@ -83,7 +83,7 @@ WebAuthnの認証・登録challengeを永続化する。challenge値そのもの
 | `created_at` | `BIGINT UNSIGNED` | NOT NULL | — | — | — | — | — | 発行Unix時刻（秒） |
 | `expires_at` | `BIGINT UNSIGNED` | NOT NULL | — | — | はい | — | — | 発行から60秒後の期限Unix時刻（秒） |
 
-`challenge_value`はWebAuthn応答に含める公開nonceであり、DB保存値は応答検証用に必要なchallenge値そのものとする。`challenge_id`はブラウザーへ返すopaqueな照合用IDで、セッション認証の代わりにはならない。`expires_at`と`challenge_value`にindexを設ける。challenge rowは`ceremony_type`とuser/sessionの紐付けに合う処理だけで使い、完了処理ではトランザクションでロックして一度だけ消費する。無効応答を含め完了要求に使ったchallengeは再利用せず破棄する。
+`challenge_value`はWebAuthn応答に含める公開nonceであり、DB保存値は応答検証用に必要なchallenge値そのものとする。`challenge_id`はブラウザーへ返すopaqueな照合用IDで、セッション認証の代わりにはならない。`expires_at`と`challenge_value`にindexを設ける。challenge rowは`ceremony_type`とuser/sessionの紐付けに合う処理だけで使い、WebAuthn応答の検証前にトランザクションでロックし、条件に合う行の削除をcommitして一度だけ消費する。検証や後続のDB更新に失敗しても消費は確定したままとする。
 
 `ceremony_type`はWebAuthnプロトコル上の処理の種類を表す。現在の仕様ではこの値とアプリケーション上の目的が一対一なので、別の`flow_type`は持たない。
 
@@ -101,8 +101,8 @@ session・challengeとも、発行結果の返却は期限切れ行の削除完�
 ## トランザクション境界
 
 - 認証成功: credentialの利用情報更新とsession作成を確定する。
-- challenge完了: rowをロックして期限・flow・所有者を検証し、challengeを一度だけ消費する。
-- credential追加: 初回を含め、credential作成とchallenge消費を同一トランザクションで行う。
+- challenge消費: WebAuthn応答の検証前にrowをロックし、期限・ceremony・user/sessionの紐付けを確認して削除を確定する。
+- credential追加: 初回を含め、WebAuthn応答の検証成功後にsession rowをロックし、失効状態と有効期限を再確認してからcredential作成を確定する。
 - credential削除: 同一ユーザーのcredential数確認と削除を競合に強いトランザクションで行い、最後の1件を削除しない。
 - session全件失効: 対象ユーザーの全sessionを同一操作で無効化する。
 
