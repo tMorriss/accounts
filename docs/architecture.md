@@ -3,10 +3,12 @@
 ## 構成
 
 ```text
-ブラウザー -- HTTPS --> TLS終端リバースプロキシ -- 内部HTTP --> FastAPI -- async DB接続 --> MariaDB
+ブラウザー -- HTTPS --> Nginx（TLS終端）
+                         ├─ /static/  → 公開用静的ファイルを直接配信
+                         └─ 画面・API → FastAPI -- async DB接続 --> MariaDB
 ```
 
-Podman上でアプリケーションとMariaDBを運用する。TLS終端は信頼できるリバースプロキシで行い、アプリコンテナやDBポートをインターネットへ直接公開しない。リバースプロキシ配下では信頼するproxy headerを限定し、クライアントが偽装した転送ヘッダーを無条件に採用しない。
+本番ではPodman上でアプリケーションとMariaDBを運用する。NginxがTLSを終端し、画面・APIを内部HTTPでFastAPIへ転送する。CSSやJavaScriptなどの公開用静的ファイルは、画面と同じHTTPS originの `/static/` からNginxが直接配信する。管理画面のHTMLと認証が必要なAPIはFastAPIでセッションを検証してから応答する。アプリコンテナやDBポートをインターネットへ直接公開しない。リバースプロキシ配下では信頼するproxy headerを限定し、クライアントが偽装した転送ヘッダーを無条件に採用しない。
 
 FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセスはasync対応のデータアクセス層で実装する。WebAuthn検証を担うライブラリは、challenge検証、origin/RP ID検証、discoverable credential、同期/非同期性を確認して実装開始時に選定・バージョン固定する。
 

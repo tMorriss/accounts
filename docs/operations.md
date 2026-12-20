@@ -2,11 +2,17 @@
 
 ## 公開構成
 
-- インターネット公開のため、信頼できるリバースプロキシでTLSを終端し、HTTPアクセスをHTTPSへ転送する。
+- インターネット公開のため、NginxでTLSを終端し、HTTPアクセスをHTTPSへ転送する。画面とAPIはFastAPIへ転送する。
 - WebAuthn RP IDは公開ホスト名、originはそのHTTPS originと一致させる。DNS、TLS証明書、originは事前に用意する。
 - PodmanではアプリケーションとMariaDBを内部ネットワークで接続する。MariaDBをホストの外部ネットワークへ公開しない。
 - 初期運用はアプリ1レプリカ。コンテナは非root実行、不要なLinux capability削除、read-only root filesystem等を可能な範囲で適用する。
 - 永続DB volumeを設け、コンテナを再作成してもDBデータを保持する。
+
+## 本番の静的ファイル配信
+
+Nginxの設定と配布定義は計画PR 15で追加する。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
+
+公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、対応するリクエストがFastAPIへ転送されないことを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
 
 ## ログイン・パスキー登録試行の制限と公開前確認
 

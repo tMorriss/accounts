@@ -28,6 +28,8 @@ PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定�
 
 ## ローカル起動（開発用）
 
+開発時はFastAPIが `/static/` を配信する。本番でのNginxによる直接配信は計画PR 15で整備する。[運用・デプロイ](docs/operations.md#本番の静的ファイル配信)
+
 Python 3.15以上と、`pyproject.toml`の`required-version`を満たすuvを用意する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
 
 ```powershell
