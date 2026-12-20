@@ -35,14 +35,10 @@ class ChallengeService:
             logger.warning('期限切れchallengeの掃除に失敗しました。')
 
     async def consume(self, challenge_id: UUID, *, binding: ChallengeBinding) -> Challenge | None:
-        """期限と紐付けを確認し、削除を確定してからchallengeを返す。"""
+        """SQLで期限確認済みのchallengeの紐付けを確認してから削除する。"""
         async with self._transaction() as repository:
             challenge = await repository.find_for_update(challenge_id)
-            if challenge is None:
-                return None
-            # 行ロックを待つ間に有効期限を過ぎる場合がある。
-            now = int(time())
-            if not challenge.created_at <= now < challenge.expires_at or challenge.binding != binding:
+            if challenge is None or challenge.binding != binding:
                 return None
             await repository.delete(challenge_id)
         return challenge

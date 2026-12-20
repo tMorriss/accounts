@@ -118,7 +118,7 @@ def test_issue_returns_committed_session_even_if_cleanup_fails(persistence, capl
 
 
 @pytest.mark.parametrize('found', [True, False])
-def test_authenticate_looks_up_session_by_hash(persistence, found: bool) -> None:
+def test_authenticate_queries_only_active_sessions(persistence, found: bool) -> None:
     service, _, cursor, _ = persistence
     cursor.fetchone.return_value = (HANDLE.bytes, USER_ID.bytes, NOW, NOW + TTL) if found else None
     session_id = SessionId(bytes(range(32)))
@@ -128,7 +128,7 @@ def test_authenticate_looks_up_session_by_hash(persistence, found: bool) -> None
 
     query, parameters = cursor.execute.await_args.args
     assert '`session_id_hash` = UNHEX(%s)' in query
-    assert '`created_at` <= %s' not in query and '`expires_at` > %s' not in query
+    assert '`created_at` <= UNIX_TIMESTAMP()' in query and '`expires_at` > UNIX_TIMESTAMP()' in query
     assert parameters == (session_id_hash.hex(),)
     if found:
         assert session == Session(HANDLE, USER_ID, session_id_hash, NOW, NOW + TTL)

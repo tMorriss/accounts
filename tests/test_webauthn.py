@@ -125,7 +125,10 @@ def setup(monkeypatch):
 
     async def find_for_update(challenge_id):
         events.append('lock')
-        return rows.get(challenge_id)
+        challenge = rows.get(challenge_id)
+        if challenge is None or not challenge.created_at <= now[0] < challenge.expires_at:
+            return None
+        return challenge
 
     async def delete(challenge_id):
         del rows[challenge_id]

@@ -123,25 +123,19 @@ def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repos
 
 
 @pytest.mark.parametrize(
-    ('challenge', 'binding', 'now'),
+    ('challenge', 'binding', 'expired'),
     [
-        (AUTHENTICATION, ChallengeBinding.authentication(), 160),
-        (AUTHENTICATION, ChallengeBinding.authentication(), 99),
-        (REGISTRATION, ChallengeBinding.authentication(), 100),
-        (AUTHENTICATION, ChallengeBinding.registration(SESSION), 100),
-        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, user_id=UUID(int=4))), 100),
-        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, session_id_hash=b'\xff' * 32)), 100),
+        (AUTHENTICATION, ChallengeBinding.authentication(), True),
+        (AUTHENTICATION, ChallengeBinding.authentication(), True),
+        (REGISTRATION, ChallengeBinding.authentication(), False),
+        (AUTHENTICATION, ChallengeBinding.registration(SESSION), False),
+        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, user_id=UUID(int=4))), False),
+        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, session_id_hash=b'\xff' * 32)), False),
     ],
 )
-def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, service_and_repository, challenge, binding, now):
+def test_consumption_preserves_expired_or_mismatched_challenge(service_and_repository, challenge, binding, expired):
     service, repository, _ = service_and_repository
-
-    def clock():
-        repository.find_for_update.assert_awaited_once_with(CHALLENGE_ID)
-        return now
-
-    monkeypatch.setattr(challenges, 'time', clock)
-    repository.find_for_update.return_value = challenge
+    repository.find_for_update.return_value = None if expired else challenge
 
     assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) is None
     repository.delete.assert_not_awaited()
@@ -181,6 +175,8 @@ def test_repository_maps_rows_with_locking_read(challenge, user_id, session_hash
     assert asyncio.run(repository.find_for_update(CHALLENGE_ID)) == challenge
     sql, params = cursor.execute.await_args.args
     assert 'FOR UPDATE' in sql
+    assert '`created_at` <= UNIX_TIMESTAMP()' in sql
+    assert '`expires_at` > UNIX_TIMESTAMP()' in sql
     assert params == (CHALLENGE_ID.hex,)
     assert asyncio.run(repository.find_for_update(CHALLENGE_ID)) is None
 

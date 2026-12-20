@@ -51,6 +51,8 @@ class MariaDBSessionRepository(SessionRepository):
             SELECT `session_handle`, `user_id`, `created_at`, `expires_at`
             FROM `session`
             WHERE `session_id_hash` = UNHEX(%s)
+                AND `created_at` <= UNIX_TIMESTAMP()
+                AND `expires_at` > UNIX_TIMESTAMP()
         """
         if for_update:
             query += ' FOR UPDATE'

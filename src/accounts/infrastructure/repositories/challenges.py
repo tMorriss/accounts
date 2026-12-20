@@ -42,7 +42,10 @@ class MariaDBChallengeRepository(ChallengeRepository):
     async def find_for_update(self, challenge_id: UUID) -> Challenge | None:
         query = """
             SELECT `challenge_value`, `ceremony_type`, `user_id`, `session_id_hash`, `created_at`, `expires_at`
-            FROM `challenge` WHERE `challenge_id` = UNHEX(%s)
+            FROM `challenge`
+            WHERE `challenge_id` = UNHEX(%s)
+                AND `created_at` <= UNIX_TIMESTAMP()
+                AND `expires_at` > UNIX_TIMESTAMP()
             FOR UPDATE
         """
         async with self._connection.cursor() as cursor:
