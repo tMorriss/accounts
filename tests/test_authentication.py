@@ -9,9 +9,11 @@ from test_webauthn import CREDENTIAL_ID, ORIGIN, RP_ID, SESSION, assertion, deco
 from test_webauthn import private_key as private_key
 from test_webauthn import public_key as public_key
 
+from accounts.application.services import challenges
 from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
+from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapter
 
 
 @pytest.fixture
@@ -50,9 +52,10 @@ def endpoint(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    'case', ['success', 'zero', 'unknown', 'deleted', 'owner', 'key', 'counter', 'eligible', 'replay', 'rollback', 'missing']
+    'case',
+    ['success', 'zero', 'unknown', 'owner', 'key', 'counter', 'eligible', 'replay', 'rollback', 'missing', 'expired', 'wrong_ceremony'],
 )
-def test_login(endpoint, private_key, public_key, case):
+def test_login(endpoint, private_key, public_key, case, monkeypatch):
     app, post, cursor, connection = endpoint
 
     async def exercise():
@@ -64,33 +67,58 @@ def test_login(endpoint, private_key, public_key, case):
             nonce = decode(options['public_key']['challenge'])
             params = cursor.execute.await_args_list[0].args[1]
             assert params[:3] == (UUID(options['challenge_id']).hex, nonce.hex(), 'authentication')
+            monkeypatch.setattr(challenges, 'time', lambda: params[-1] if case == 'expired' else params[-2])
             challenge = (nonce, 'authentication', None, None, *params[-2:])
             owner = SESSION.user_id.bytes
-            credential = (owner, public_key, 0, None)
-            current = {
-                'deleted': None,
+            credential = {
+                'unknown': None,
                 'owner': (bytes(16), public_key, 0, None),
                 'key': (owner, b'other', 0, None),
                 'counter': (owner, public_key, 2, 1),
                 'eligible': (owner, public_key, 0, 0),
-            }.get(case, credential)
+            }.get(case, (owner, public_key, 0, None))
             count = 0 if case == 'zero' else 2
             body = {'challenge_id': options['challenge_id'], 'user_id': str(UUID(int=0))}
             if case != 'missing':
                 body['assertion'] = json.loads(assertion(private_key, nonce, count=count))
-            rows = [None if case == 'replay' else challenge]
-            if case not in ('missing', 'replay'):
-                rows.extend([None] if case == 'unknown' else [credential, current])
+            consumable = case not in ('replay', 'expired', 'wrong_ceremony')
+            challenge_row = {
+                'replay': None,
+                'expired': None,
+                'wrong_ceremony': (nonce, 'registration', owner, SESSION.session_id_hash, *params[-2:]),
+            }.get(case, challenge)
+            rows = [challenge_row]
+            if consumable and case != 'missing':
+                rows.append(credential)
             cursor.fetchone.side_effect = rows
 
-            commits_at_delete = None
+            request = asyncio.current_task()
+            transactions = []
+            verify_authentication = PyWebAuthnAdapter.verify_authentication
+
+            async def begin():
+                if asyncio.current_task() is request:
+                    transactions.append('begin')
+
+            async def commit():
+                if asyncio.current_task() is request:
+                    transactions.append('commit')
+
+            async def verify_assertion(adapter, response, challenge_value, credential):
+                assert transactions == ['begin', 'commit', 'begin']
+                (read,) = [call.args[0] for call in cursor.execute.await_args_list if 'FROM `credential`' in call.args[0]]
+                assert 'FOR UPDATE' in read
+                return await verify_authentication(adapter, response, challenge_value, credential)
+
+            connection.begin.side_effect = begin
+            connection.commit.side_effect = commit
+            monkeypatch.setattr(PyWebAuthnAdapter, 'verify_authentication', verify_assertion)
 
             async def execute(query, params):
-                nonlocal commits_at_delete
                 if 'DELETE FROM `challenge` WHERE `challenge_id`' in query:
-                    commits_at_delete = connection.commit.await_count
-                if 'FROM `credential`' in query:
-                    assert commits_at_delete is not None and connection.commit.await_count > commits_at_delete
+                    assert transactions == ['begin']
+                if any(sql in query for sql in ('FROM `credential`', 'UPDATE `credential`', 'INSERT INTO `session`')):
+                    assert transactions == ['begin', 'commit', 'begin']
                 if case == 'rollback' and 'INSERT INTO `session`' in query:
                     raise RuntimeError('internal')
 
@@ -99,16 +127,16 @@ def test_login(endpoint, private_key, public_key, case):
             cookie = headers[b'set-cookie'].decode()
             assert not data and 'HttpOnly' in cookie and 'Secure' in cookie and 'SameSite=lax' in cookie
             queries = [call.args for call in cursor.execute.await_args_list]
+            assert cursor.fetchone.await_count == len(rows)
             (challenge_read,) = [q for q, _ in queries if 'FROM `challenge`' in q and '`challenge_id` = UNHEX(%s)' in q and 'SELECT' in q]
             assert 'FOR UPDATE' in challenge_read
             assert '`created_at` <= UNIX_TIMESTAMP()' in challenge_read
             assert '`expires_at` > UNIX_TIMESTAMP()' in challenge_read
             challenge_deletes = [q for q, _ in queries if 'DELETE FROM `challenge` WHERE `challenge_id`' in q]
-            assert len(challenge_deletes) == (0 if case == 'replay' else 1)
+            assert len(challenge_deletes) == consumable
             writes = [p for q, p in queries if 'INSERT INTO `session`' in q]
             if case in ('success', 'zero'):
                 assert status == 204
-                assert any('FROM `credential`' in q and 'FOR UPDATE' in q for q, _ in queries)
                 (update,) = [p for q, p in queries if 'UPDATE `credential`' in q]
                 assert update[:2] == (True, count) and update[3] == CREDENTIAL_ID.hex()
                 (session,) = writes

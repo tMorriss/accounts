@@ -123,8 +123,8 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 2. serviceが認証用challengeを保存・commitし、期限切れchallengeの掃除をアプリケーションのキューに登録する。
 3. serviceが`py_webauthn_adapter`でdiscoverable credential向けoptionsを生成し、options DTOを返す。routeがchallenge値を含むoptionsとopaqueなchallenge IDをブラウザーへ返す。
 4. verify routeはassertionとchallenge IDをserviceへ渡す。repositoryは期限条件付きのSQLでchallenge rowをロックして返し、serviceはceremony・user/sessionの紐付けを確認して削除をcommitする。
-5. credential検証情報を読み出し、DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。
-6. 検証成功後の確定transactionでcredential rowをロックして再取得し、未削除・所有者・検証に用いた公開鍵の整合を確認する。最新の保存済みカウンターと検証済み応答値を再照合し、成功時はカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。
+5. challenge消費のトランザクションがcommitした後、別のトランザクションを開始する。assertionのcredential IDで対象行を`SELECT ... FOR UPDATE`で取得し、その行の所有者・公開鍵・カウンター・バックアップ適格性を使ってWebAuthn応答を検証する。
+6. 検証成功時はcredentialの行ロックを保持したまま、同じトランザクションでカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。同じcredentialを使う並行要求はロック取得後に最新の情報で検証する。
 7. 認証成功処理はcommit後に期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
 > 一回使用はchallenge rowの削除を消費として扱う。削除をcommitした要求だけが暗号検証に進む。検証や後続のDB更新が失敗しても、消費は確定済みなので新しいoptionsを取得して再試行する。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
@@ -210,9 +210,9 @@ WebAuthn応答の検証前にInnoDBの明示トランザクション内で期限
 
 認証と登録で共有するアダプターに、同じ設定済みRP IDとHTTPS origin一覧を渡す。同期の応答解析と検証は`asyncio.to_thread()`で実行する。options生成はDBへ保存済みのnonceを使い、ブラウザーには照合用のchallenge IDとWebAuthn optionsを返す。登録optionsのアカウント情報は認証済みsessionとサーバー側のユーザー情報から作る。登録応答の返却値は保存用の公開鍵等に限定する。送信された応答やライブラリ例外の詳細はログへ出さない。
 
-認証ではcredential IDで後続PRの永続化層から所有者・公開鍵・保存済みカウンターを含む検証用スナップショットを取得する。保存済みカウンターをライブラリの`credential_current_sign_count`に渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
+認証ではcredential IDでロックした行から所有者・公開鍵・最新の保存済みカウンターを取得する。保存済みカウンターをライブラリの`credential_current_sign_count`に渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
 
-`WebAuthnService`は`ChallengeService.consume()`でchallengeを消費した後、DBトランザクション外で検証する。期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。PR 07の認証検証は、署名検証済みの`backup_state`や`sign_count`を含む検証結果を返す。PR 08のログイン確定処理は、credentialの利用情報の更新と新規sessionの発行を同一トランザクションで確定し、commit後に期限切れsessionの掃除を登録する。PR 09の登録確定処理は、検証成功後にcredentialの作成をcommitする。
+ログインでは`AuthenticationService`が消費済みのchallenge値を`WebAuthnService`に渡す。`WebAuthnService`は呼び出し側のトランザクションでロックしたcredentialを使って応答を検証し、署名検証済みの`backup_state`や`sign_count`を返す。ログインと登録それぞれのトランザクション境界は[ログイン](#ログイン)と[credential登録](#credential登録)を参照する。
 
 ## 仕様上の未決定事項
 

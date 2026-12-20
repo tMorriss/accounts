@@ -46,15 +46,15 @@ class MariaDBCredentialRepository:
                 raise
         return True
 
-    async def find(self, credential_id: bytes, *, for_update: bool = False) -> AuthenticationCredential | None:
-        query = """
-            SELECT `user_id`, `public_key`, `sign_count`, `backup_eligible`
-            FROM `credential` WHERE `credential_id` = UNHEX(%s)
-        """
-        if for_update:
-            query += ' FOR UPDATE'
+    async def find_for_update(self, credential_id: bytes) -> AuthenticationCredential | None:
         async with self._connection.cursor() as cursor:
-            await cursor.execute(query, (credential_id.hex(),))
+            await cursor.execute(
+                """
+                SELECT `user_id`, `public_key`, `sign_count`, `backup_eligible`
+                FROM `credential` WHERE `credential_id` = UNHEX(%s) FOR UPDATE
+                """,
+                (credential_id.hex(),),
+            )
             row = await cursor.fetchone()
         if row is None:
             return None

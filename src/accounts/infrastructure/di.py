@@ -106,5 +106,7 @@ class WebAuthnProvider(Provider):
         return RegistrationService(partial(registration_transaction, database), partial(user_transaction, database), webauthn)
 
     @provide(scope=Scope.APP)
-    def get_authentication_service(self, database: Database, webauthn: WebAuthnService, sessions: SessionService) -> AuthenticationService:
-        return AuthenticationService(partial(login_transaction, database), webauthn, sessions)
+    def get_authentication_service(
+        self, database: Database, webauthn: WebAuthnService, challenges: ChallengeService, sessions: SessionService
+    ) -> AuthenticationService:
+        return AuthenticationService(partial(login_transaction, database), webauthn, challenges, sessions)

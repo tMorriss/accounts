@@ -188,16 +188,13 @@ def test_options_and_verified_results_use_consumed_challenges(setup, private_key
         )
 
         async def lookup(credential_id):
-            assert events[-3:] == ['begin', 'lock', 'commit']
-            assert authentication.challenge_id not in rows
             assert credential_id == CREDENTIAL_ID
             return credential
 
         response = assertion(private_key, nonce, origin=f'{ORIGIN}:444', count=7)
-        verified = await service.verify_authentication(authentication.challenge_id, response, lookup_credential=lookup)
+        verified = await service.verify_authentication(response, nonce, lookup_credential=lookup)
         assert verified.credential is credential
         assert verified.sign_count == 7 and verified.backup_eligible and verified.backup_state
-        assert await service.verify_authentication(authentication.challenge_id, response, lookup_credential=lookup) is None
 
     asyncio.run(exercise())
 
@@ -226,12 +223,12 @@ def test_options_and_verified_results_use_consumed_challenges(setup, private_key
         {'stored_count': 7, 'count': 0},
     ],
 )
-def test_failed_authentication_consumes_challenge(setup, private_key, public_key, change, caplog):
-    service, rows, _, events, _ = setup
+def test_failed_authentication_returns_none_without_logging(setup, private_key, public_key, change, caplog):
+    service, _, _, _, _ = setup
 
     async def exercise():
-        options = await service.authentication_options()
-        params = {'challenge': decode(options.public_key['challenge']), **change}
+        nonce = b'nonce'
+        params = {'challenge': nonce, **change}
         malformed = params.pop('malformed', False)
         unknown = params.pop('unknown_credential', False)
         stored_count = params.pop('stored_count', 0)
@@ -241,10 +238,7 @@ def test_failed_authentication_consumes_challenge(setup, private_key, public_key
         )
         lookup = AsyncMock(return_value=credential)
 
-        assert await service.verify_authentication(options.challenge_id, response, lookup_credential=lookup) is None
-        assert options.challenge_id not in rows
-        assert events[-3:] == ['begin', 'lock', 'commit']
-        assert await service.verify_authentication(options.challenge_id, response, lookup_credential=lookup) is None
+        assert await service.verify_authentication(response, nonce, lookup_credential=lookup) is None
         assert caplog.messages == []
 
     asyncio.run(exercise())
@@ -288,9 +282,6 @@ def test_mismatched_or_expired_challenge_cannot_be_consumed(setup, public_key):
         response = attestation(public_key, decode(options.public_key['challenge']))
         for session in (replace(SESSION, user_id=UUID(int=4)), replace(SESSION, session_id_hash=b'd' * 32)):
             assert await service.verify_registration(options.challenge_id, response, session=session) is None
-        lookup = AsyncMock()
-        assert await service.verify_authentication(options.challenge_id, response, lookup_credential=lookup) is None
-        lookup.assert_not_awaited()
         assert options.challenge_id in rows
         now[0] += 60
         assert await service.verify_registration(options.challenge_id, response, session=SESSION) is None

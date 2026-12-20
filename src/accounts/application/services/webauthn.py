@@ -24,18 +24,16 @@ class WebAuthnService:
         return WebAuthnOptions(challenge.challenge_id, options)
 
     async def verify_authentication(
-        self, challenge_id: UUID, response: str, *, lookup_credential: CredentialLookup
+        self, response: str, challenge: bytes, *, lookup_credential: CredentialLookup
     ) -> VerifiedAuthentication | None:
-        challenge = await self._challenges.consume(challenge_id, binding=ChallengeBinding.authentication())
-        if challenge is None:
-            return None
+        """消費済みのchallengeと呼び出し側がロックしたcredentialで応答を検証する。"""
         credential_id = await self._webauthn.authentication_credential_id(response)
         if credential_id is None:
             return None
         credential = await lookup_credential(credential_id)
         if credential is None:
             return None
-        return await self._webauthn.verify_authentication(response, challenge.challenge_value, credential)
+        return await self._webauthn.verify_authentication(response, challenge, credential)
 
     async def verify_registration(self, challenge_id: UUID, response: str | None, *, session: Session) -> VerifiedRegistration | None:
         challenge = await self._challenges.consume(challenge_id, binding=ChallengeBinding.registration(session))
