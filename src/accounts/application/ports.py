@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication
 from accounts.domain.models import Challenge, Session, SessionClientMetadata
 
 type Cleanup = Callable[[], Awaitable[None]]
@@ -39,3 +41,18 @@ class UserRepository(Protocol):
 
 
 type UserTransaction = Callable[[], AbstractAsyncContextManager[UserRepository]]
+
+
+class CredentialRepository(Protocol):
+    async def find(self, credential_id: bytes, *, for_update: bool = False) -> AuthenticationCredential | None: ...
+    async def record_use(self, result: VerifiedAuthentication, now: int) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LoginRepositories:
+    challenges: ChallengeRepository
+    credentials: CredentialRepository
+    sessions: SessionRepository
+
+
+type LoginTransaction = Callable[[], AbstractAsyncContextManager[LoginRepositories]]
