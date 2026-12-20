@@ -49,6 +49,7 @@ class PyWebAuthnAdapter(WebAuthn):
             rp_name=self._rp_name,
             user_id=user_id.bytes,
             user_name=username,
+            user_display_name=username,
             challenge=challenge,
             timeout=timeout_ms,
             attestation=AttestationConveyancePreference.NONE,

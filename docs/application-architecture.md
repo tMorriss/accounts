@@ -134,7 +134,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 1. 認証済みsession dependencyが有効なuserとsession hashを解決する。
 2. options serviceはuser IDとsession hashに紐付けた新challengeを保存・commitし、掃除をアプリケーションのキューに登録する。
 3. verify serviceはchallengeと登録検証に必要な状態を読み出し、DB lock外で`py_webauthn`により登録応答を検証する。
-4. 最終transaction内でchallenge rowをlockし、未消費・期限・ceremony・user/session紐付けを再確認する。challenge削除とcredential insertを同一transactionで確定する。検証失敗でもchallengeを消費して再利用を防ぐ。credential IDの重複は安全な一般化エラーにする。
+4. 最終transaction内では、失効処理とlockの順番を合わせてsession rowを先にlockし、続いてchallenge rowの未消費・期限・ceremony・user/session紐付けを再確認する。sessionの有効期限も再確認し、challenge削除とcredential insertを同一transactionで確定する。検証失敗でも紐付けの一致するchallengeを消費する。credential IDの重複時はchallenge消費だけをcommitし、同じ一般化エラーを返す。
 5. credential秘密鍵は保存しない。追加時に指定された表示名だけを保存し、更新APIを作らない。
 
 ### credential削除
@@ -220,7 +220,7 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 - MariaDBの採用バージョンとPython async driver/ORMの組合せ
 - APIの最終status code、error code、request/response schema
-- user名の正規化・重複時のCLI動作とcredential表示名の入力規則
+- user名の正規化・重複時のCLI動作
 - proxyの信頼CIDRと転送headerの設定方法
 
 上記の判断で固定要件や重要な認証動作を変える必要が生じたら、この設計書だけを書き換えず、先にrequirements/architecture/database/APIの該当仕様を更新する。

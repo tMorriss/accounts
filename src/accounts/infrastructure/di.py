@@ -9,6 +9,7 @@ from dishka import Provider, Scope, provide
 from accounts.application.ports import Cleanup, CleanupScheduler
 from accounts.application.services.authentication import AuthenticationService
 from accounts.application.services.challenges import ChallengeService
+from accounts.application.services.registration import RegistrationService
 from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserService
 from accounts.application.services.webauthn import WebAuthnService
@@ -17,7 +18,7 @@ from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure.database import Database, open_database
 from accounts.infrastructure.repositories.challenges import challenge_transaction
-from accounts.infrastructure.repositories.credentials import login_transaction
+from accounts.infrastructure.repositories.credentials import login_transaction, registration_transaction
 from accounts.infrastructure.repositories.sessions import session_transaction
 from accounts.infrastructure.repositories.users import user_transaction
 from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapter
@@ -99,6 +100,10 @@ class WebAuthnProvider(Provider):
     @provide(scope=Scope.APP)
     def get_webauthn_service(self, challenges: ChallengeService, webauthn: WebAuthn) -> WebAuthnService:
         return WebAuthnService(challenges, webauthn)
+
+    @provide(scope=Scope.APP)
+    def get_registration_service(self, database: Database, webauthn: WebAuthnService, challenges: ChallengeService) -> RegistrationService:
+        return RegistrationService(partial(registration_transaction, database), partial(user_transaction, database), webauthn, challenges)
 
     @provide(scope=Scope.APP)
     def get_authentication_service(

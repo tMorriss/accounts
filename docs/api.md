@@ -16,6 +16,14 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 1. `POST /api/authentication/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。ブラウザーでは `PublicKeyCredential.parseRequestOptionsFromJSON(public_key)` で変換して `navigator.credentials.get` の `publicKey` に渡す。
 2. `POST /api/authentication/verify` に `challenge_id` と `assertion`（取得したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。成功時は204で新規Cookieを設定する。認証失敗時は401でCookieを消去し、optionsからやり直す。どちらも本文は空で、内部処理エラーは詳細を含まない500となる。
 
+## パスキー登録
+
+両方のPOSTで有効な `__Secure-auth` Cookieと許可されたHTTPSの `Origin` が必須。初回登録・復旧では管理CLIで発行した通常セッションを使う。Originの欠落・重複・不一致は403、有効なセッションがない場合は401となる。
+
+1. `POST /api/credentials/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。`public_key.user.name` と `public_key.user.displayName` には認証済みアカウントのユーザー名が入る。ブラウザーでは `PublicKeyCredential.parseCreationOptionsFromJSON(public_key)` で変換して `navigator.credentials.create` の `publicKey` に渡す。
+2. `POST /api/credentials/verify` に `challenge_id` と `attestation`（作成したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。任意の `display_name` は、空白だけの値を除く1〜100文字の表示可能な文字列とする。未指定と `null` は表示名なしとして保存する。
+3. 成功時は本文なしの204。無効な応答、期限切れや使用済みのchallenge、紐付けの不一致、credential IDの重複は共通の400となる。optionsを再取得してやり直す。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
+
 ## ログイン・パスキー登録試行の制限超過
 
 ログインとパスキー登録の開始・完了APIは、送信元IPごとに[レート制限](architecture.md#ログインパスキー登録試行のレート制限)の枠を共有する。枠を使い切ると、プロキシが4経路すべてでHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証・登録失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。
