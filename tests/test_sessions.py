@@ -128,8 +128,8 @@ def test_authenticate_queries_only_active_sessions(persistence, found: bool) -> 
 
     query, parameters = cursor.execute.await_args.args
     assert '`session_id_hash` = UNHEX(%s)' in query
-    assert '`created_at` <= UNIX_TIMESTAMP()' in query and '`expires_at` > UNIX_TIMESTAMP()' in query
-    assert parameters == (session_id_hash.hex(),)
+    assert '`created_at` <= %s' in query and '`expires_at` > %s' in query
+    assert parameters == (session_id_hash.hex(), NOW, NOW)
     if found:
         assert session == Session(HANDLE, USER_ID, session_id_hash, NOW, NOW + TTL)
     else:

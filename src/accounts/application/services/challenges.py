@@ -37,7 +37,7 @@ class ChallengeService:
     async def consume(self, challenge_id: UUID, *, binding: ChallengeBinding) -> Challenge | None:
         """SQLで期限確認済みのchallengeの紐付けを確認してから削除する。"""
         async with self._transaction() as repository:
-            challenge = await repository.find_for_update(challenge_id)
+            challenge = await repository.find_for_update(challenge_id, int(time()))
             if challenge is None or challenge.binding != binding:
                 return None
             await repository.delete(challenge_id)

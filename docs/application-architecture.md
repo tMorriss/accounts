@@ -188,7 +188,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 ### PR 05のsession永続化と共通HTTP依存
 
-`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は新規行を保存・commitしてから、別のトランザクションで`expires_at <= now`の行を削除する。認可は一意のsession hashで行を取得し、SQLの`created_at <= UNIX_TIMESTAMP()`と`expires_at > UNIX_TIMESTAMP()`で有効期限を判定する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
+`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は新規行を保存・commitしてから、別のトランザクションで`expires_at <= now`の行を削除する。認可は一意のsession hashとserviceから渡す`now`で行を取得し、SQLの`created_at <= %s`と`expires_at > %s`で有効期限を判定する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
 
 `require_session`は有効なCookieからsessionを解決し、認証できなければ共通の401応答でCookieを消去する。状態変更routeには`require_allowed_origin`を適用する。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`のHTTPS originと完全一致する場合に通し、それ以外は403を返す。別originのブラウザーコードからCookie付きの`fetch()`を利用する場合は、CORS設定も必要になる。
 
@@ -202,7 +202,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`APP` scopeがサービスと掃除用のキューを提供する。ワーカーはHTTP応答やリクエストscopeの終了と独立して、キューに入った掃除を順に実行する。同じ種類の掃除が待機中なら登録をまとめる。管理CLIとWebアプリは通常終了時に、登録済みの掃除を完了してからDB接続poolを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に掃除する。
 
-WebAuthn応答の検証前にInnoDBの明示トランザクション内で期限条件`created_at <= UNIX_TIMESTAMP()`、`expires_at > UNIX_TIMESTAMP()`を付けた主キーの`SELECT … FOR UPDATE`を実行する。SQLが返したchallengeのceremony、user ID、session hashをサービスが確認し、一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。期限条件の評価時刻はロック待ち時間の影響を受ける可能性がある。`consume()`は削除のcommit後にchallengeを返す。WebAuthn応答の検証と後続のDB更新はこのトランザクションの終了後に行う。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
+WebAuthn応答の検証前にInnoDBの明示トランザクション内でserviceから渡す`now`を使った期限条件`created_at <= %s`、`expires_at > %s`付きの主キー`SELECT … FOR UPDATE`を実行する。SQLが返したchallengeのceremony、user ID、session hashをサービスが確認し、一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。期限判定に使う`now`はロック待ちより前に取得されるため、待機中に期限を過ぎる場合がある。`consume()`は削除のcommit後にchallengeを返す。WebAuthn応答の検証と後続のDB更新はこのトランザクションの終了後に行う。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 
 ### 計画PR 07のWebAuthn検証境界
 

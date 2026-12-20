@@ -195,10 +195,13 @@ def test_registration(endpoint, public_key, case, monkeypatch):
                 )
                 challenge_lock, session_lock = [q for q, _ in calls if 'FOR UPDATE' in q]
                 assert 'FROM `challenge`' in challenge_lock and 'FROM `session`' in session_lock
-                assert '`created_at` <= UNIX_TIMESTAMP()' in challenge_lock
-                assert '`expires_at` > UNIX_TIMESTAMP()' in challenge_lock
-                assert '`created_at` <= UNIX_TIMESTAMP()' in session_lock
-                assert '`expires_at` > UNIX_TIMESTAMP()' in session_lock
+                assert '`created_at` <= %s' in challenge_lock
+                assert '`expires_at` > %s' in challenge_lock
+                assert '`created_at` <= %s' in session_lock
+                assert '`expires_at` > %s' in session_lock
+                query_params = {query: params for query, params in calls}
+                assert query_params[challenge_lock][1:] == (100, 100)
+                assert query_params[session_lock][1:] == (100, 100)
             elif case == 'rollback':
                 assert status == 500 and data == b''
                 connection.rollback.assert_awaited_once()

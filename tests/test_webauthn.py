@@ -123,10 +123,10 @@ def setup(monkeypatch):
     async def insert(challenge):
         rows[challenge.challenge_id] = challenge
 
-    async def find_for_update(challenge_id):
+    async def find_for_update(challenge_id, requested_now):
         events.append('lock')
         challenge = rows.get(challenge_id)
-        if challenge is None or not challenge.created_at <= now[0] < challenge.expires_at:
+        if challenge is None or not challenge.created_at <= requested_now < challenge.expires_at:
             return None
         return challenge
 

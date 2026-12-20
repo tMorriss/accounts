@@ -130,8 +130,11 @@ def test_login(endpoint, private_key, public_key, case, monkeypatch):
             assert cursor.fetchone.await_count == len(rows)
             (challenge_read,) = [q for q, _ in queries if 'FROM `challenge`' in q and '`challenge_id` = UNHEX(%s)' in q and 'SELECT' in q]
             assert 'FOR UPDATE' in challenge_read
-            assert '`created_at` <= UNIX_TIMESTAMP()' in challenge_read
-            assert '`expires_at` > UNIX_TIMESTAMP()' in challenge_read
+            assert '`created_at` <= %s' in challenge_read
+            assert '`expires_at` > %s' in challenge_read
+            (challenge_read_params,) = [p for q, p in queries if q == challenge_read]
+            lookup_now = params[-1] if case == 'expired' else params[-2]
+            assert challenge_read_params == (UUID(options['challenge_id']).hex, lookup_now, lookup_now)
             challenge_deletes = [q for q, _ in queries if 'DELETE FROM `challenge` WHERE `challenge_id`' in q]
             assert len(challenge_deletes) == consumable
             writes = [p for q, p in queries if 'INSERT INTO `session`' in q]
