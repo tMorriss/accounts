@@ -218,7 +218,6 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 次は既存仕様から一意に決まらないため、実装時に安全な具体策を選んで根拠を記録するか、重要な外部挙動を固定する必要があれば該当仕様文書を先に更新する。
 
-- credential登録のレート制限の閾値、期間、状態保存方法（ログインは[決定済み](architecture.md#ログイン試行のレート制限)）
 - MariaDBの採用バージョンとPython async driver/ORMの組合せ
 - APIの最終status code、error code、request/response schema
 - user名の正規化・重複時のCLI動作とcredential表示名の入力規則

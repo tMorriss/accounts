@@ -16,9 +16,9 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 1. `POST /api/authentication/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。ブラウザーでは `PublicKeyCredential.parseRequestOptionsFromJSON(public_key)` で変換して `navigator.credentials.get` の `publicKey` に渡す。
 2. `POST /api/authentication/verify` に `challenge_id` と `assertion`（取得したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。成功時は204で新規Cookieを設定する。認証失敗時は401でCookieを消去し、optionsからやり直す。どちらも本文は空で、内部処理エラーは詳細を含まない500となる。
 
-## ログイン試行の制限超過
+## ログイン・パスキー登録試行の制限超過
 
-ログイン開始・完了の両APIは[レート制限](architecture.md#ログイン試行のレート制限)を超えると、プロキシが一律にHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。
+ログインとパスキー登録の開始・完了APIは[レート制限](architecture.md#ログインパスキー登録試行のレート制限)を超えると、プロキシが一律にHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証・登録失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。
 
 ## エンドポイント案
 
