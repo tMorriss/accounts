@@ -93,7 +93,7 @@ FastAPI handlerはDishkaの`FromDishka`と`@inject`（または同integrationの
 
 route handlerはJSON/schemaの検証、web固有の認証依存、application serviceの呼び出し、HTTP status/header/cookieへの変換を担当する。SQL、challenge消費、credential所有権判定、WebAuthnの直接呼び出しをrouteに書かない。
 
-`dependencies.py`はCookieから`SessionId`を復元し、Dishkaから注入された`SessionService`に渡す。サービスがIDをhash化し、そのhashで有効sessionとuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
+`dependencies.py`はCookieから`SessionId`を復元し、Dishkaから注入された`SessionService`に渡す。サービスがIDをhash化し、repositoryから取得したsessionの`created_at`と`expires_at`をサービス内で検証してuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
 
 ### Application/domain
 
@@ -143,7 +143,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 
 ### sessionとログアウト
 
-session認可は各requestでCookie IDをhash化し、DBで期限・userとの関連・失効状態を確認する。新規session発行では保存をcommitした後、別transactionで期限切れrowを削除する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
+session認可は各requestでCookie IDをhash化し、hashで取得したsessionの期限をservice内で検証する。新規session発行では保存をcommitした後、別transactionで期限切れrowを削除する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
 
 ## HTTP routeとservice対応
 
@@ -188,7 +188,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 ### PR 05のsession永続化と共通HTTP依存
 
-`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は新規行を保存・commitしてから、別のトランザクションで`expires_at <= now`の行を削除する。認可は一意のsession hashを検索し、同時に`created_at <= now`と`expires_at > now`を満たす行だけを取得する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
+`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は新規行を保存・commitしてから、別のトランザクションで`expires_at <= now`の行を削除する。認可は一意のsession hashで行を取得し、サービス内で`created_at <= now < expires_at`を検証する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
 
 `require_session`は有効なCookieからsessionを解決し、認証できなければ共通の401応答でCookieを消去する。状態変更routeには`require_allowed_origin`を適用する。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`のHTTPS originと完全一致する場合に通し、それ以外は403を返す。別originのブラウザーコードからCookie付きの`fetch()`を利用する場合は、CORS設定も必要になる。
 

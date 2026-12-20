@@ -161,7 +161,7 @@ def test_registration(endpoint, public_key, case, monkeypatch):
                 None if case == 'revoked' else SESSION_ROW,
             ]
             if case == 'session_expired':
-                clock = iter((100, SESSION_ROW[-1]))
+                clock = iter((SESSION_ROW[-1],))
                 monkeypatch.setattr(registration, 'time', clock.__next__)
 
             async def execute(query, params):

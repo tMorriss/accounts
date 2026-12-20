@@ -46,16 +46,16 @@ class MariaDBSessionRepository(SessionRepository):
                 ),
             )
 
-    async def find_active(self, session_id_hash: bytes, now: int, *, for_update: bool = False) -> Session | None:
+    async def find_by_hash(self, session_id_hash: bytes, *, for_update: bool = False) -> Session | None:
         query = """
             SELECT `session_handle`, `user_id`, `created_at`, `expires_at`
             FROM `session`
-            WHERE `session_id_hash` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s
+            WHERE `session_id_hash` = UNHEX(%s)
         """
         if for_update:
             query += ' FOR UPDATE'
         async with self._connection.cursor() as cursor:
-            await cursor.execute(query, (session_id_hash.hex(), now, now))
+            await cursor.execute(query, (session_id_hash.hex(),))
             row = await cursor.fetchone()
         if row is None:
             return None

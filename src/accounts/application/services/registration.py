@@ -26,7 +26,7 @@ class RegistrationService:
             return False
 
         async with self._transaction() as repositories:
-            active = await repositories.sessions.find_active(session.session_id_hash, int(time()), for_update=True)
+            active = await repositories.sessions.find_by_hash(session.session_id_hash, for_update=True)
             if active != session:
                 return False
             # 行ロックを待つ間にsessionの有効期限を過ぎる場合がある。

@@ -65,7 +65,13 @@ class SessionService:
     async def authenticate(self, session_id: SessionId) -> Session | None:
         session_id_hash = session_id.hash()
         async with self._transaction() as repository:
-            return await repository.find_active(session_id_hash, int(time()))
+            session = await repository.find_by_hash(session_id_hash)
+        if session is None:
+            return None
+        now = int(time())
+        if not session.created_at <= now < session.expires_at:
+            return None
+        return session
 
     async def revoke(self, user_id: UUID, session_handle: UUID) -> bool:
         async with self._transaction() as repository:
