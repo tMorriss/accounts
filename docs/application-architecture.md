@@ -122,19 +122,19 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 1. authentication options routeがserviceを呼ぶ。
 2. serviceが認証用challengeを保存・commitし、期限切れchallengeの掃除をアプリケーションのキューに登録する。
 3. serviceが`py_webauthn_adapter`でdiscoverable credential向けoptionsを生成し、options DTOを返す。routeがchallenge値を含むoptionsとopaqueなchallenge IDをブラウザーへ返す。
-4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallengeとcredential検証情報を読み出し、ceremonyや紐付けの候補を確認する。
-5. DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。暗号検証失敗時も、challenge rowを期限・flow等とともに確認して一度消費し、再利用できないようにする。
-6. 検証成功後の確定transactionでchallenge rowを`SELECT ... FOR UPDATE`相当でロックし、未消費・期限・ceremony・user/session紐付けを再確認して削除する。認証ではcredential rowもロックして再取得し、未削除・所有者・検証に用いた公開鍵の整合を確認する。最新の保存済みカウンターと検証済み応答値を再照合し、失敗時はchallenge消費のみを確定する。成功時はカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。credential追加ではcredential insertを行う。challenge消費と関連するDB更新は同一transactionで確定する。
+4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallenge rowをロックし、期限・ceremony・user/sessionの紐付けが一致する行を削除してcommitする。
+5. credential検証情報を読み出し、DB transaction/row lockを保持しない状態で署名・challenge・origin・RP ID等をサーバー検証する。
+6. 検証成功後の確定transactionでcredential rowをロックして再取得し、未削除・所有者・検証に用いた公開鍵の整合を確認する。最新の保存済みカウンターと検証済み応答値を再照合し、成功時はカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。
 7. 認証成功処理はcommit後に期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
 
-> 一回使用はchallenge rowの削除を消費として扱う。並行要求はどちらも暗号検証まで進む可能性があるが、最終transactionでchallenge rowをロック・再検査するため、削除と関連更新をcommitできるのは1件だけとする。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
+> 一回使用はchallenge rowの削除を消費として扱う。削除をcommitした要求だけが暗号検証に進む。検証や後続のDB更新が失敗しても、消費は確定済みなので新しいoptionsを取得して再試行する。具体的なSQLと分離レベルは「計画PR 06のchallenge永続化」を参照。
 
 ### credential登録
 
 1. 認証済みsession dependencyが有効なuserとsession hashを解決する。
 2. options serviceはuser IDとsession hashに紐付けた新challengeを保存・commitし、掃除をアプリケーションのキューに登録する。
-3. verify serviceはchallengeと登録検証に必要な状態を読み出し、DB lock外で`py_webauthn`により登録応答を検証する。
-4. 最終transaction内では、失効処理とlockの順番を合わせてsession rowを先にlockし、続いてchallenge rowの未消費・期限・ceremony・user/session紐付けを再確認する。sessionの有効期限も再確認し、challenge削除とcredential insertを同一transactionで確定する。検証失敗でも紐付けの一致するchallengeを消費する。credential IDの重複時はchallenge消費だけをcommitし、同じ一般化エラーを返す。
+3. verify serviceはchallenge rowをロックし、期限・ceremony・user/sessionの紐付けが一致する行を削除してcommitする。その後、DB lock外で`py_webauthn`により登録応答を検証する。
+4. 検証成功後、別のtransactionでsession rowをロックし、失効状態と有効期限を再確認してからcredential insertを確定する。credential IDの重複は安全な一般化エラーにする。
 5. credential秘密鍵は保存しない。追加時に指定された表示名だけを保存し、更新APIを作らない。
 
 ### credential削除
@@ -154,7 +154,7 @@ session認可は各requestでCookie IDをhash化し、DBで期限・userとの�
 | `POST /api/authentication/verify` | authentication, sessions | 一般化エラー、新session発行 |
 | `GET /` | 認証dependency | 有効session必須 |
 | `POST /api/credentials/options` | registration | 認証済sessionとchallenge紐付け |
-| `POST /api/credentials/verify` | registration | credential insertとchallenge消費を同時確定 |
+| `POST /api/credentials/verify` | registration | challenge消費を検証前に確定 |
 | `GET /api/credentials` | credentials | 自分のcredentialのみ |
 | `DELETE /api/credentials/{credential_id}` | credentials | 最後のcredentialを残す |
 | `GET /api/sessions` | sessions | 有効sessionと表示用metadataのみ |
@@ -196,13 +196,13 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 ### 計画PR 06のchallenge永続化
 
-呼び出し側は発行・参照・消費のたびに、`ChallengeBinding.authentication()` または `ChallengeBinding.registration(session)` で処理の種類を明示する。登録用の紐付けには認証済みsessionが必須となる。
+呼び出し側は発行・消費のたびに、`ChallengeBinding.authentication()` または `ChallengeBinding.registration(session)` で処理の種類を明示する。登録用の紐付けには認証済みsessionが必須となる。
 
 `ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行時は新規行を`INSERT`してcommitした後、別のトランザクションで`DELETE FROM challenge WHERE expires_at <= %s`を実行する。有効期間の起点はINSERT直前のサーバー時刻とする。
 
 session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`APP` scopeがサービスと掃除用のキューを提供する。ワーカーはHTTP応答やリクエストscopeの終了と独立して、キューに入った掃除を順に実行する。同じ種類の掃除が待機中なら登録をまとめる。管理CLIとWebアプリは通常終了時に、登録済みの掃除を完了してからDB接続poolを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に掃除する。
 
-検証に使う参照を終えてトランザクションを閉じてから、呼び出し側がWebAuthn応答を検証する。完了時はInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを再確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。関連DB更新を伴う成功処理は同じトランザクションへ組み込み、無効なWebAuthn応答は消費を単独でcommitする。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
+WebAuthn応答の検証前にInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。`consume()`は削除のcommit後にchallengeを返す。WebAuthn応答の検証と後続のDB更新はこのトランザクションの終了後に行う。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 
 ### 計画PR 07のWebAuthn検証境界
 
@@ -212,7 +212,7 @@ session・challenge発行サービスは期限切れ行の削除完了を待た�
 
 認証ではcredential IDで後続PRの永続化層から所有者・公開鍵・保存済みカウンターを含む検証用スナップショットを取得する。保存済みカウンターをライブラリの`credential_current_sign_count`に渡す。カウンター値は署名の対象に含まれ、検証済みの値を呼び出し側へ返す。
 
-`WebAuthnService`はPR 06の`ChallengeService`で用途と紐付けを照合し、DBトランザクション外で検証する。無効な応答では一致したchallengeを独立したトランザクションで消費し、期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。PR 07の認証検証は、署名検証済みの`backup_state`や`sign_count`を含む検証結果を返す。PR 08のログイン確定処理は、challengeの消費、credentialの利用情報の更新、新規sessionの発行を同一トランザクションで確定し、commit後に期限切れsessionの掃除を登録する。PR 09の登録確定処理は、challengeの消費とcredentialの作成を同時にcommitする。
+`WebAuthnService`は`ChallengeService.consume()`でchallengeを消費した後、DBトランザクション外で検証する。期限切れ、再利用、所有者不一致、検証失敗を同じ失敗結果で返す。PR 07の認証検証は、署名検証済みの`backup_state`や`sign_count`を含む検証結果を返す。PR 08のログイン確定処理は、credentialの利用情報の更新と新規sessionの発行を同一トランザクションで確定し、commit後に期限切れsessionの掃除を登録する。PR 09の登録確定処理は、検証成功後にcredentialの作成をcommitする。
 
 ## 仕様上の未決定事項
 

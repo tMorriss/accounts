@@ -40,7 +40,7 @@ TLS終端のリバースプロキシで、アプリへ転送する前に送信�
 2. サーバーがdiscoverable credential向けの認証optionsと一時challengeを作り、challenge rowをMariaDBへcommitしてからoptionsを返す。
 3. ブラウザーがnavigator.credentials.getを呼び、ユーザーがパスキーを選んでユーザー検証を行う。
 4. ブラウザーがassertionをサーバーへ返す。
-5. ブラウザーはoptions応答で受け取ったopaqueな`challenge_id`とWebAuthn応答を返す。サーバーはDBからchallenge rowを読み、ceremony・期限・ユーザー/セッションへの紐付けとWebAuthn応答を検証し、credential IDからユーザーを特定する。
+5. ブラウザーはoptions応答で受け取ったopaqueな`challenge_id`とWebAuthn応答を返す。サーバーはDBでceremony・期限・ユーザー/セッションの紐付けを確認し、challengeを消費する。その後にWebAuthn応答を検証し、credential IDからユーザーを特定する。
 6. DBトランザクション内で新しいセッションを作成する。セッションIDはCSPRNGによる256 bit以上の値をbase64url表現し、DBにはSHA-256ハッシュを保存する。
 7. Cookieには平文のセッションIDだけを設定する。ユーザーID、credential ID、権限、期限などはCookieに含めない。
 
@@ -48,7 +48,7 @@ challengeはプロセス内に保持せず、専用の`challenge`テーブルに
 
 期限切れchallenge rowは、新しいchallengeの保存をcommitした後、別のトランザクションで削除する。発行に伴ってバックグラウンドで実行する。challenge完了処理でも期限を必ず検証するため、掃除がまだ行われていない期限切れrowを有効扱いしない。
 
-options応答にはランダムな`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではDB行をトランザクション内でロックし、未期限・未消費・正しいceremony/flow/ユーザー/セッションを確認してchallengeを一度だけ消費する。同時に届いた完了要求は1つだけが成功できる。失敗した応答のchallengeも再利用せず破棄し、新しいoptionsを要求させる。
+options応答にはランダムな`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではWebAuthn応答の検証前にDB行をロックし、期限・ceremony・ユーザー/セッションの紐付けを確認して削除をcommitする。同じchallengeへの並行要求のうち検証に進めるのは1件だけとなる。検証や後続のDB更新が失敗した場合は、新しいoptionsを取得して再試行する。
 
 ## CLIによる初期登録・復旧
 
@@ -74,7 +74,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 
 - cookie認証の状態変更操作には、SameSite属性と送信元のOrigin検査を組み合わせる。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`に明示したHTTPS originと完全一致する要求を許可する。送信先と異なるoriginも、許可一覧にあれば通す。
 - HTMLへ値を挿入するときは適切にエスケープする。CSP等のセキュリティヘッダーを設定する。
-- challengeをDB上で一回使用後に消費し、ログイン・登録再送でリプレイできないようにする。
+- challengeをWebAuthn応答の検証前にDB上で消費し、ログイン・登録再送でリプレイできないようにする。
 - authentication、credential登録にレート制限を設ける。単一利用者であってもインターネット公開のため適用する。
 - reverse proxyでHTTPSを強制し、HSTSはTLS終端設定に合わせて適用する。
 

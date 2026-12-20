@@ -78,12 +78,19 @@ def test_login(endpoint, private_key, public_key, case):
             body = {'challenge_id': options['challenge_id'], 'user_id': str(UUID(int=0))}
             if case != 'missing':
                 body['assertion'] = json.loads(assertion(private_key, nonce, count=count))
-            rows = [challenge, None if case == 'unknown' else credential, None if case == 'replay' else challenge, current]
-            if case == 'missing':
-                rows = [challenge, challenge]
+            rows = [None if case == 'replay' else challenge]
+            if case not in ('missing', 'replay'):
+                rows.extend([None] if case == 'unknown' else [credential, current])
             cursor.fetchone.side_effect = rows
 
+            commits_at_delete = None
+
             async def execute(query, params):
+                nonlocal commits_at_delete
+                if 'DELETE FROM `challenge` WHERE `challenge_id`' in query:
+                    commits_at_delete = connection.commit.await_count
+                if 'FROM `credential`' in query:
+                    assert commits_at_delete is not None and connection.commit.await_count > commits_at_delete
                 if case == 'rollback' and 'INSERT INTO `session`' in query:
                     raise RuntimeError('internal')
 
@@ -92,7 +99,10 @@ def test_login(endpoint, private_key, public_key, case):
             cookie = headers[b'set-cookie'].decode()
             assert not data and 'HttpOnly' in cookie and 'Secure' in cookie and 'SameSite=lax' in cookie
             queries = [call.args for call in cursor.execute.await_args_list]
-            assert any('DELETE FROM `challenge` WHERE `challenge_id`' in q for q, _ in queries) == (case != 'replay')
+            (challenge_read,) = [q for q, _ in queries if 'FROM `challenge` WHERE `challenge_id`' in q and 'SELECT' in q]
+            assert 'FOR UPDATE' in challenge_read
+            challenge_deletes = [q for q, _ in queries if 'DELETE FROM `challenge` WHERE `challenge_id`' in q]
+            assert len(challenge_deletes) == (0 if case == 'replay' else 1)
             writes = [p for q, p in queries if 'INSERT INTO `session`' in q]
             if case in ('success', 'zero'):
                 assert status == 204
@@ -110,6 +120,8 @@ def test_login(endpoint, private_key, public_key, case):
                 if case == 'rollback':
                     assert status == 500
                     connection.rollback.assert_awaited_once()
+                    cursor.fetchone.side_effect = [None]
+                    assert (await post('verify', body))[0] == 401
                 else:
                     assert status == 401 and not writes
         assert any('DELETE FROM `session`' in call.args[0] for call in cursor.execute.await_args_list) == (case in ('success', 'zero'))

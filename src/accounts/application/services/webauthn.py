@@ -26,34 +26,19 @@ class WebAuthnService:
     async def verify_authentication(
         self, challenge_id: UUID, response: str, *, lookup_credential: CredentialLookup
     ) -> VerifiedAuthentication | None:
-        """検証成功後は呼び出し側が関連DB更新と同時にchallengeを消費する。"""
-        binding = ChallengeBinding.authentication()
-        challenge = await self._challenges.find_pending(challenge_id, binding=binding)
+        challenge = await self._challenges.consume(challenge_id, binding=ChallengeBinding.authentication())
         if challenge is None:
             return None
-        result = await self._verify_assertion(response, challenge.challenge_value, lookup_credential)
-        if result is None:
-            await self._challenges.consume(challenge_id, binding=binding)
-        return result
-
-    async def _verify_assertion(
-        self, response: str, challenge: bytes, lookup_credential: CredentialLookup
-    ) -> VerifiedAuthentication | None:
         credential_id = await self._webauthn.authentication_credential_id(response)
         if credential_id is None:
             return None
         credential = await lookup_credential(credential_id)
         if credential is None:
             return None
-        return await self._webauthn.verify_authentication(response, challenge, credential)
+        return await self._webauthn.verify_authentication(response, challenge.challenge_value, credential)
 
-    async def verify_registration(self, challenge_id: UUID, response: str, *, session: Session) -> VerifiedRegistration | None:
-        """検証成功後は呼び出し側がcredential作成と同時にchallengeを消費する。"""
-        binding = ChallengeBinding.registration(session)
-        challenge = await self._challenges.find_pending(challenge_id, binding=binding)
-        if challenge is None:
+    async def verify_registration(self, challenge_id: UUID, response: str | None, *, session: Session) -> VerifiedRegistration | None:
+        challenge = await self._challenges.consume(challenge_id, binding=ChallengeBinding.registration(session))
+        if challenge is None or response is None:
             return None
-        result = await self._webauthn.verify_registration(response, challenge.challenge_value)
-        if result is None:
-            await self._challenges.consume(challenge_id, binding=binding)
-        return result
+        return await self._webauthn.verify_registration(response, challenge.challenge_value)

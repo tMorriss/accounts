@@ -2,11 +2,10 @@ from time import time
 from uuid import UUID
 
 from accounts.application.ports import LoginTransaction
-from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import IssuedSession, SessionService
 from accounts.application.services.webauthn import WebAuthnService
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication
-from accounts.domain.models import ChallengeBinding, SessionClientMetadata
+from accounts.domain.models import SessionClientMetadata
 
 
 def _matches(current: AuthenticationCredential, result: VerifiedAuthentication) -> bool:
@@ -20,10 +19,9 @@ def _matches(current: AuthenticationCredential, result: VerifiedAuthentication) 
 
 
 class AuthenticationService:
-    def __init__(self, transaction: LoginTransaction, webauthn: WebAuthnService, challenges: ChallengeService, sessions: SessionService):
+    def __init__(self, transaction: LoginTransaction, webauthn: WebAuthnService, sessions: SessionService):
         self._transaction = transaction
         self._webauthn = webauthn
-        self._challenges = challenges
         self._sessions = sessions
 
     async def _lookup(self, credential_id: bytes) -> AuthenticationCredential | None:
@@ -36,14 +34,8 @@ class AuthenticationService:
             return None
 
         async with self._transaction() as repositories:
-            challenge = await self._challenges.consume_in_transaction(
-                repositories.challenges, challenge_id, binding=ChallengeBinding.authentication()
-            )
-            if challenge is None:
-                return None
             current = await repositories.credentials.find(result.credential.credential_id, for_update=True)
             if current is None or not _matches(current, result):
-                # 検証中に削除・変更された場合もchallenge消費だけは確定する。
                 return None
             await repositories.credentials.record_use(result, int(time()))
             issued = await self._sessions.issue_in_transaction(repositories.sessions, current.user_id, metadata=metadata)
