@@ -19,6 +19,7 @@ from accounts.domain.models import ChallengeBinding
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
 from accounts.infrastructure.di import ApplicationProvider
+from accounts.web.security.cookies import SESSION_COOKIE_NAME
 
 
 def set_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -175,3 +176,65 @@ def test_lifespan_closes_container_after_success_and_exception(main_module: obje
     asyncio.run(exercise_lifespan())
 
     assert container.closed == 2
+
+
+def test_management_page_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
+    pool = MagicMock(wait_closed=AsyncMock())
+    connection = MagicMock(begin=AsyncMock(), commit=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
+    pool.acquire.return_value.__aenter__.return_value = connection
+    connection.cursor.return_value.__aenter__.return_value = cursor
+    monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
+    monkeypatch.setenv('COOKIE_DOMAIN', 'example.test')
+    app = main_module.create_app(Settings())
+    session_id = SessionId.generate()
+    valid_cookie = [(b'cookie', f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode())]
+
+    async def get(path: str, headers: list[tuple[bytes, bytes]]) -> tuple[int, dict[bytes, bytes], bytes]:
+        scope = {
+            'type': 'http',
+            'asgi': {'spec_version': '2.4'},
+            'method': 'GET',
+            'path': path,
+            'headers': headers,
+            'scheme': 'https',
+            'query_string': b'',
+        }
+        receive = AsyncMock(return_value={'type': 'http.request', 'body': b''})
+        send = AsyncMock()
+        await app(scope, receive, send)
+        start, *body = [call.args[0] for call in send.await_args_list]
+        return start['status'], dict(start['headers']), b''.join(message['body'] for message in body)
+
+    async def exercise() -> None:
+        async with app.router.lifespan_context(app):
+            status, headers, css = await get('/static/accounts.css', [])
+            assert status == 200
+            assert headers[b'content-type'].startswith(b'text/css')
+            assert b'.page' in css
+            assert (await get('/static/management.html', []))[0] == 404
+
+            for cookie in ([], [(b'cookie', b'__Secure-auth=invalid')], valid_cookie):
+                cursor.fetchone.return_value = None
+                status, headers, body = await get('/', cookie)
+                assert status == 303
+                assert headers[b'location'] == b'/login'
+                assert headers[b'cache-control'] == b'no-store'
+                assert b'Max-Age=0' in headers[b'set-cookie']
+                assert b'Domain=example.test' in headers[b'set-cookie']
+                assert not body
+            cursor.execute.assert_awaited_once()
+            assert cursor.execute.await_args.args[1][0] == session_id.hash().hex()
+
+            cursor.fetchone.return_value = (UUID(int=1).bytes, UUID(int=2).bytes, 1_800_000_000, 1_802_592_000)
+            status, headers, body = await get('/', valid_cookie)
+            assert status == 200
+            assert headers[b'content-type'].startswith(b'text/html')
+            assert headers[b'cache-control'] == b'no-store'
+            assert b"frame-ancestors 'none'" in headers[b'content-security-policy']
+            assert b'set-cookie' not in headers
+            assert '<h1 class="title">アカウント管理</h1>' in body.decode()
+            assert b'href="/static/accounts.css"' in body
+            assert session_id.encode().encode() not in body
+
+    asyncio.run(exercise())
