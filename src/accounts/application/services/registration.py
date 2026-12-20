@@ -17,12 +17,12 @@ class RegistrationService:
         self._webauthn = webauthn
         self._challenges = challenges
 
-    async def options(self, session: Session, *, display_name: str | None = None) -> WebAuthnOptions | None:
+    async def options(self, session: Session) -> WebAuthnOptions | None:
         async with self._users() as users:
             username = await users.find_username(session.user_id)
         if username is None:
             return None
-        return await self._webauthn.registration_options(session=session, username=username, display_name=display_name)
+        return await self._webauthn.registration_options(session=session, username=username)
 
     async def verify(self, session: Session, challenge_id: UUID, response: str | None, display_name: str | None) -> bool:
         binding = ChallengeBinding.registration(session)

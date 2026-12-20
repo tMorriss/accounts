@@ -43,15 +43,13 @@ class PyWebAuthnAdapter(WebAuthn):
         )
         return options_to_json_dict(options)
 
-    def registration_options(
-        self, challenge: bytes, timeout_ms: int, user_id: UUID, username: str, *, display_name: str | None = None
-    ) -> dict[str, object]:
+    def registration_options(self, challenge: bytes, timeout_ms: int, user_id: UUID, username: str) -> dict[str, object]:
         options = generate_registration_options(
             rp_id=self._rp_id,
             rp_name=self._rp_name,
             user_id=user_id.bytes,
             user_name=username,
-            user_display_name=username if display_name is None else display_name,
+            user_display_name=username,
             challenge=challenge,
             timeout=timeout_ms,
             attestation=AttestationConveyancePreference.NONE,

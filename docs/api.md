@@ -20,8 +20,8 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 
 両方のPOSTで有効な `__Secure-auth` Cookieと許可されたHTTPSの `Origin` が必須。初回登録・復旧では管理CLIで発行した通常セッションを使う。Originの欠落・重複・不一致は403、有効なセッションがない場合は401となる。
 
-1. `POST /api/credentials/options` は任意のJSON本文で `display_name` を受け取る。200応答の `public_key.user.displayName` に指定値を設定し、本文または値の省略時と `null` の場合はアカウントのユーザー名を使う。無効な値は400とし、challengeは発行しない。ブラウザーは応答の `challenge_id`（UUID文字列）を保持し、`PublicKeyCredential.parseCreationOptionsFromJSON(public_key)` で変換したoptionsを `navigator.credentials.create` の `publicKey` に渡す。
-2. `POST /api/credentials/verify` に `challenge_id` と `attestation`（作成したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。管理画面にも同じ表示名を保存するには `display_name` をここでも送る。両APIの `display_name` は、空白だけの値を除く1〜100文字の表示可能な文字列とする。verifyでの未指定と `null` は表示名なしとして保存する。
+1. `POST /api/credentials/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。`public_key.user.name` と `public_key.user.displayName` には認証済みアカウントのユーザー名が入る。ブラウザーでは `PublicKeyCredential.parseCreationOptionsFromJSON(public_key)` で変換して `navigator.credentials.create` の `publicKey` に渡す。
+2. `POST /api/credentials/verify` に `challenge_id` と `attestation`（作成したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。任意の `display_name` は、空白だけの値を除く1〜100文字の表示可能な文字列とする。未指定と `null` は表示名なしとして保存する。
 3. 成功時は本文なしの204。無効な応答、期限切れや使用済みのchallenge、紐付けの不一致、credential IDの重複は共通の400となる。optionsを再取得してやり直す。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
 
 ## ログイン・パスキー登録試行の制限超過
