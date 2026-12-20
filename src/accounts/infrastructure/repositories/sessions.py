@@ -46,7 +46,13 @@ class MariaDBSessionRepository(SessionRepository):
                 ),
             )
 
-    async def find_by_hash(self, session_id_hash: bytes, now: int, *, for_update: bool = False) -> Session | None:
+    async def find_active(self, session_id_hash: bytes, now: int) -> Session | None:
+        return await self._find_active(session_id_hash, now, for_update=False)
+
+    async def find_active_for_update(self, session_id_hash: bytes, now: int) -> Session | None:
+        return await self._find_active(session_id_hash, now, for_update=True)
+
+    async def _find_active(self, session_id_hash: bytes, now: int, *, for_update: bool) -> Session | None:
         query = """
             SELECT `session_handle`, `user_id`, `created_at`, `expires_at`
             FROM `session`

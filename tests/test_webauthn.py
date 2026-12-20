@@ -123,7 +123,7 @@ def setup(monkeypatch):
     async def insert(challenge):
         rows[challenge.challenge_id] = challenge
 
-    async def find_for_update(challenge_id, requested_now):
+    async def find_active_for_update(challenge_id, requested_now):
         events.append('lock')
         challenge = rows.get(challenge_id)
         if challenge is None or not challenge.created_at <= requested_now < challenge.expires_at:
@@ -140,7 +140,7 @@ def setup(monkeypatch):
         events.append('commit')
 
     repository.insert.side_effect = insert
-    repository.find_for_update.side_effect = find_for_update
+    repository.find_active_for_update.side_effect = find_active_for_update
     repository.delete.side_effect = delete
     challenge_service = ChallengeService(transaction, cleanups.append)
     adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')

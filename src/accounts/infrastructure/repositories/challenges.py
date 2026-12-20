@@ -39,7 +39,7 @@ class MariaDBChallengeRepository(ChallengeRepository):
                 ),
             )
 
-    async def find_for_update(self, challenge_id: UUID, now: int) -> Challenge | None:
+    async def find_active_for_update(self, challenge_id: UUID, now: int) -> Challenge | None:
         query = """
             SELECT `challenge_value`, `ceremony_type`, `user_id`, `session_id_hash`, `created_at`, `expires_at`
             FROM `challenge`
