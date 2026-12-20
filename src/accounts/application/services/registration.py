@@ -26,7 +26,7 @@ class RegistrationService:
             return False
 
         async with self._transaction() as repositories:
-            active = await repositories.sessions.find_active_for_update(session.session_id_hash, int(time()))
+            active = await repositories.sessions.find_active(session.session_id_hash, int(time()), for_update=True)
             if active != session:
                 return False
             now = int(time())

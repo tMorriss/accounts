@@ -118,7 +118,7 @@ def test_issue_returns_committed_session_even_if_cleanup_fails(persistence, capl
 
 
 @pytest.mark.parametrize('found', [True, False])
-def test_authenticate_queries_only_active_sessions(persistence, found: bool) -> None:
+def test_authenticate_reads_only_sessions_active_at_the_current_time(persistence, found: bool) -> None:
     service, _, cursor, _ = persistence
     cursor.fetchone.return_value = (HANDLE.bytes, USER_ID.bytes, NOW, NOW + TTL) if found else None
     session_id = SessionId(bytes(range(32)))
@@ -127,8 +127,7 @@ def test_authenticate_queries_only_active_sessions(persistence, found: bool) -> 
     session = asyncio.run(service.authenticate(session_id))
 
     query, parameters = cursor.execute.await_args.args
-    assert '`session_id_hash` = UNHEX(%s)' in query
-    assert '`created_at` <= %s' in query and '`expires_at` > %s' in query
+    assert '`session_id_hash` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s' in query
     assert parameters == (session_id_hash.hex(), NOW, NOW)
     if found:
         assert session == Session(HANDLE, USER_ID, session_id_hash, NOW, NOW + TTL)
