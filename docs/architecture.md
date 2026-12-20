@@ -40,8 +40,8 @@ TLS終端のリバースプロキシで、アプリへ転送する前に送信�
 2. サーバーがdiscoverable credential向けの認証optionsと一時challengeを作り、challenge rowをMariaDBへcommitしてからoptionsを返す。
 3. ブラウザーがnavigator.credentials.getを呼び、ユーザーがパスキーを選んでユーザー検証を行う。
 4. ブラウザーがassertionをサーバーへ返す。
-5. ブラウザーはoptions応答で受け取ったopaqueな`challenge_id`とWebAuthn応答を返す。サーバーはDBでceremony・期限・ユーザー/セッションの紐付けを確認し、challengeを消費する。その後にWebAuthn応答を検証し、credential IDからユーザーを特定する。
-6. DBトランザクション内で新しいセッションを作成する。セッションIDはCSPRNGによる256 bit以上の値をbase64url表現し、DBにはSHA-256ハッシュを保存する。
+5. ブラウザーはoptions応答で受け取ったopaqueな`challenge_id`とWebAuthn応答を返す。サーバーはDBでceremony・期限・ユーザー/セッションの紐付けを確認してchallengeの消費を確定する。
+6. 別のトランザクションでcredential IDに対応する行をロックし、その行の情報を使ってWebAuthn応答を検証する。成功時は同じトランザクションでcredentialの利用情報を更新し、新しいセッションを作成する。セッションIDはCSPRNGによる256 bit以上の値をbase64url表現し、DBにはSHA-256ハッシュを保存する。
 7. Cookieには平文のセッションIDだけを設定する。ユーザーID、credential ID、権限、期限などはCookieに含めない。
 
 challengeはプロセス内に保持せず、専用の`challenge`テーブルに保存する。アプリ再起動や複数レプリカでも同じchallenge状態を参照できる。challenge rowはceremony種別と、必要に応じてuserおよび認証済みsession hashに紐付ける。challenge値自体はWebAuthn応答で署名対象となる公開nonceであり、生の値を保存してよい。発行時刻と期限を記録し、期限は発行から60秒後とする。
