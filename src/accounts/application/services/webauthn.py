@@ -18,9 +18,11 @@ class WebAuthnService:
         challenge = await self._challenges.issue(binding=ChallengeBinding.authentication())
         return WebAuthnOptions(challenge.challenge_id, self._webauthn.authentication_options(challenge.challenge_value, TIMEOUT_MS))
 
-    async def registration_options(self, *, session: Session, username: str) -> WebAuthnOptions:
+    async def registration_options(self, *, session: Session, username: str, display_name: str | None = None) -> WebAuthnOptions:
         challenge = await self._challenges.issue(binding=ChallengeBinding.registration(session))
-        options = self._webauthn.registration_options(challenge.challenge_value, TIMEOUT_MS, session.user_id, username)
+        options = self._webauthn.registration_options(
+            challenge.challenge_value, TIMEOUT_MS, session.user_id, username, display_name=display_name
+        )
         return WebAuthnOptions(challenge.challenge_id, options)
 
     async def verify_authentication(

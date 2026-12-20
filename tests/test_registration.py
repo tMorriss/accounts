@@ -45,7 +45,8 @@ def endpoint(monkeypatch):
         if session_id is not None:
             headers.append((b'cookie', f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode()))
         scope = dict(type='http', method='POST', path='/api/credentials/' + path, headers=headers, query_string=b'')
-        receive = AsyncMock(return_value={'type': 'http.request', 'body': json.dumps(body).encode()})
+        raw_body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        receive = AsyncMock(return_value={'type': 'http.request', 'body': raw_body})
         send = AsyncMock()
         await app(scope, receive, send)
         start, end = [call.args[0] for call in send.await_args_list]
@@ -71,6 +72,44 @@ def test_options_require_origin_and_session(endpoint):
             assert (await post('options'))[::2] == (500, b'')
             schema = app.openapi()['paths']['/api/credentials/verify']['post']
             assert schema['requestBody']['content']['application/json']['schema']['required'] == ['challenge_id', 'attestation']
+            options = app.openapi()['paths']['/api/credentials/options']['post']['requestBody']
+            assert not options.get('required', False)
+            assert 'display_name' in options['content']['application/json']['schema']['properties']
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ('body', 'expected_name'),
+    [(b'', 'owner'), ({'display_name': None}, 'owner'), ({'display_name': '予備キー'}, '予備キー')],
+)
+def test_options_display_name(endpoint, body, expected_name):
+    app, post, cursor, _ = endpoint
+    cursor.fetchone.side_effect = [SESSION_ROW, ('owner',)]
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            status, _, data = await post('options', body)
+        assert status == 200
+        user = json.loads(data)['public_key']['user']
+        assert decode(user['id']) == USER_ID.bytes
+        assert user['name'] == 'owner'
+        assert user['displayName'] == expected_name
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('body', [b'{', ['name'], {'display_name': ' '}, {'display_name': 123}, {'display_name': 'a' * 101}])
+def test_options_invalid_display_name_does_not_issue_challenge(endpoint, body):
+    app, post, cursor, _ = endpoint
+    cursor.fetchone.return_value = SESSION_ROW
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            status, headers, data = await post('options', body)
+        assert status == 400 and headers[b'cache-control'] == b'no-store'
+        assert json.loads(data) == {'detail': '登録オプションを作成できませんでした。'}
+        cursor.execute.assert_awaited_once()
 
     asyncio.run(exercise())
 

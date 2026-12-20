@@ -23,13 +23,40 @@ router = APIRouter(
     },
 )
 HEADERS = {'Cache-Control': 'no-store'}
+DISPLAY_NAME_SCHEMA = {'type': ['string', 'null'], 'minLength': 1, 'maxLength': 100}
+OPTIONS_BODY = {
+    'content': {
+        'application/json': {
+            'schema': {'type': ['object', 'null'], 'properties': {'display_name': DISPLAY_NAME_SCHEMA}},
+        }
+    },
+}
 
 
-@router.post('/options', response_model=WebAuthnOptions)
+@router.post(
+    '/options',
+    response_model=WebAuthnOptions,
+    responses={400: {'description': '無効な登録オプション要求'}},
+    openapi_extra={'requestBody': OPTIONS_BODY},
+)
 @inject
-async def options(session: Annotated[Session, Depends(require_session)], service: FromDishka[RegistrationService]) -> Response:
+async def options(
+    request: Request, session: Annotated[Session, Depends(require_session)], service: FromDishka[RegistrationService]
+) -> Response:
+    failure = JSONResponse({'detail': '登録オプションを作成できませんでした。'}, status_code=400, headers=HEADERS)
     try:
-        issued = await service.options(session)
+        raw = await request.body()
+        body = json.loads(raw) if raw else None
+    except ValueError, RecursionError:
+        return failure
+    if body is not None and not isinstance(body, dict):
+        return failure
+    display_name = body.get('display_name') if body is not None else None
+    if not _valid_display_name(display_name):
+        return failure
+
+    try:
+        issued = await service.options(session, display_name=display_name)
         if issued is not None:
             return JSONResponse({'challenge_id': str(issued.challenge_id), 'public_key': issued.public_key}, headers=HEADERS)
     except Exception:
@@ -47,7 +74,7 @@ VERIFY_BODY = {
                 'properties': {
                     'challenge_id': {'type': 'string', 'format': 'uuid'},
                     'attestation': {'type': 'object'},
-                    'display_name': {'type': ['string', 'null'], 'minLength': 1, 'maxLength': 100},
+                    'display_name': DISPLAY_NAME_SCHEMA,
                 },
             }
         }
