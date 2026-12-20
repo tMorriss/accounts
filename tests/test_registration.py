@@ -157,12 +157,9 @@ def test_registration(endpoint, public_key, case, monkeypatch):
             challenge = (nonce, 'registration', USER_ID.bytes, binding, 90, deadline)
             cursor.fetchone.side_effect = [
                 SESSION_ROW,
-                None if case == 'replay' else challenge,
-                None if case == 'revoked' else SESSION_ROW,
+                None if case in ('replay', 'expired') else challenge,
+                None if case in ('revoked', 'session_expired') else SESSION_ROW,
             ]
-            if case == 'session_expired':
-                clock = iter((100, SESSION_ROW[-1]))
-                monkeypatch.setattr(registration, 'time', clock.__next__)
 
             async def execute(query, params):
                 if 'INSERT INTO `credential`' in query:
@@ -198,6 +195,13 @@ def test_registration(endpoint, public_key, case, monkeypatch):
                 )
                 challenge_lock, session_lock = [q for q, _ in calls if 'FOR UPDATE' in q]
                 assert 'FROM `challenge`' in challenge_lock and 'FROM `session`' in session_lock
+                assert '`created_at` <= %s' in challenge_lock
+                assert '`expires_at` > %s' in challenge_lock
+                assert '`created_at` <= %s' in session_lock
+                assert '`expires_at` > %s' in session_lock
+                query_params = {query: params for query, params in calls}
+                assert query_params[challenge_lock][1:] == (100, 100)
+                assert query_params[session_lock][1:] == (100, 100)
             elif case == 'rollback':
                 assert status == 500 and data == b''
                 connection.rollback.assert_awaited_once()

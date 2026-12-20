@@ -11,7 +11,7 @@
 - FastAPI routeはHTTP入出力、認証依存の適用、アプリケーションサービス呼び出しに限定する。
 - オブジェクトの生成とライフサイクル管理にはDishkaを使う。FastAPIの`Depends`はCookie・request header等のHTTP文脈を扱う依存に使い、service/repositoryを独自に組み立てない。
 - 認証・登録・失効などの処理順序とユースケースはapplication層に置く。
-- challengeの期限・一回消費、sessionの絶対期限、最後のcredentialを削除しない規則など、認証上の不変条件はサービスとDBトランザクションの両方で守る。
+- challengeの期限・一回消費、sessionの絶対期限、最後のcredentialを削除しない規則など、認証上の不変条件はサービスとDBクエリ/トランザクションの両方で守る。
 - MariaDB、`py_webauthn`、Cookie、proxy headerなど外部仕様との接点はinfrastructureまたはweb境界に閉じる。
 - DB I/Oはasync対応のrepositoryを使う。同期専用のWebAuthn検証はevent loopを塞がない実行境界に隔離する。
 - 依存方向は`web / cli → application → domain`とし、`infrastructure`はapplication/domainのportを実装する。domain/applicationからFastAPI、MariaDB driver、`py_webauthn`の具体型を参照しない。
@@ -93,7 +93,7 @@ FastAPI handlerはDishkaの`FromDishka`と`@inject`（または同integrationの
 
 route handlerはJSON/schemaの検証、web固有の認証依存、application serviceの呼び出し、HTTP status/header/cookieへの変換を担当する。SQL、challenge消費、credential所有権判定、WebAuthnの直接呼び出しをrouteに書かない。
 
-`dependencies.py`はCookieから`SessionId`を復元し、Dishkaから注入された`SessionService`に渡す。サービスがIDをhash化し、そのhashで有効sessionとuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
+`dependencies.py`はCookieから`SessionId`を復元し、Dishkaから注入された`SessionService`に渡す。サービスがIDをhash化し、repositoryのSQLで有効期限を満たすsessionを取得してuserを解決する。各認証済みAPIで同じ認可経路を使う。状態を変更するCookie認証要求には共通の厳密なOrigin検証を適用する。エラー変換は内部例外やDB情報をHTTP応答に露出させず、ログにも秘密値を含めない。
 
 ### Application/domain
 
@@ -122,7 +122,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 1. authentication options routeがserviceを呼ぶ。
 2. serviceが認証用challengeを保存・commitし、期限切れchallengeの掃除をアプリケーションのキューに登録する。
 3. serviceが`py_webauthn_adapter`でdiscoverable credential向けoptionsを生成し、options DTOを返す。routeがchallenge値を含むoptionsとopaqueなchallenge IDをブラウザーへ返す。
-4. verify routeはassertionとchallenge IDをserviceへ渡す。serviceはchallenge rowをロックし、期限・ceremony・user/sessionの紐付けが一致する行を削除してcommitする。
+4. verify routeはassertionとchallenge IDをserviceへ渡す。repositoryは期限条件付きのSQLでchallenge rowをロックして返し、serviceはceremony・user/sessionの紐付けを確認して削除をcommitする。
 5. challenge消費のトランザクションがcommitした後、別のトランザクションを開始する。assertionのcredential IDで対象行を`SELECT ... FOR UPDATE`で取得し、その行の所有者・公開鍵・カウンター・バックアップ適格性を使ってWebAuthn応答を検証する。
 6. 検証成功時はcredentialの行ロックを保持したまま、同じトランザクションでカウンターを含む利用情報を更新し、`issue_in_transaction()`で新規session hashを保存する。同じcredentialを使う並行要求はロック取得後に最新の情報で検証する。
 7. 認証成功処理はcommit後に期限切れsessionの掃除を登録し、routeがsession ID平文をCookieへ設定する。応答は削除完了を待たない。WebAuthn失敗の詳細やcredential有無は応答から区別できない。
@@ -133,8 +133,8 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 
 1. 認証済みsession dependencyが有効なuserとsession hashを解決する。
 2. options serviceはuser IDとsession hashに紐付けた新challengeを保存・commitし、掃除をアプリケーションのキューに登録する。
-3. verify serviceはchallenge rowをロックし、期限・ceremony・user/sessionの紐付けが一致する行を削除してcommitする。その後、DB lock外で`py_webauthn`により登録応答を検証する。
-4. 検証成功後、別のtransactionでsession rowをロックし、失効状態と有効期限を再確認してからcredential insertを確定する。credential IDの重複は安全な一般化エラーにする。
+3. verify serviceは期限条件付きSQLでchallenge rowをロックし、ceremony・user/sessionの紐付けを確認して削除をcommitする。その後、DB lock外で`py_webauthn`により登録応答を検証する。
+4. 検証成功後、別のtransactionで期限条件付きSQLによりsession rowをロックし、認証時のsessionと一致することを確認してからcredential insertを確定する。credential IDの重複は安全な一般化エラーにする。
 5. credential秘密鍵は保存しない。追加時に指定された表示名だけを保存し、更新APIを作らない。
 
 ### credential削除
@@ -143,7 +143,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 
 ### sessionとログアウト
 
-session認可は各requestでCookie IDをhash化し、DBで期限・userとの関連・失効状態を確認する。新規session発行では保存をcommitした後、別transactionで期限切れrowを削除する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
+session認可は各requestでCookie IDをhash化し、SQLで期限内のsessionを取得する。新規session発行では保存をcommitした後、別transactionで期限切れrowを削除する。session一覧は有効rowのみを返す。個別/全件失効とlogoutはDBを更新し、routeがCookieを消去する。期限切れsessionは新規session作成時以外の定期処理で掃除しない。
 
 ## HTTP routeとservice対応
 
@@ -188,7 +188,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 ### PR 05のsession永続化と共通HTTP依存
 
-`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は新規行を保存・commitしてから、別のトランザクションで`expires_at <= now`の行を削除する。認可は一意のsession hashを検索し、同時に`created_at <= now`と`expires_at > now`を満たす行だけを取得する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
+`SessionService`は新規sessionの発行・認可・失効をまとめる。発行時は新規行を保存・commitしてから、別のトランザクションで`expires_at <= now`の行を削除する。認可は一意のsession hashとserviceから渡す`now`で行を取得し、SQLの`created_at <= %s`と`expires_at > %s`で有効期限を判定する。取得した`user_id`は外部キーで参照整合性を保証する。個別失効は`user_id`と`session_handle`、全件失効は`user_id`で削除対象を絞る。
 
 `require_session`は有効なCookieからsessionを解決し、認証できなければ共通の401応答でCookieを消去する。状態変更routeには`require_allowed_origin`を適用する。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`のHTTPS originと完全一致する場合に通し、それ以外は403を返す。別originのブラウザーコードからCookie付きの`fetch()`を利用する場合は、CORS設定も必要になる。
 
@@ -202,7 +202,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`APP` scopeがサービスと掃除用のキューを提供する。ワーカーはHTTP応答やリクエストscopeの終了と独立して、キューに入った掃除を順に実行する。同じ種類の掃除が待機中なら登録をまとめる。管理CLIとWebアプリは通常終了時に、登録済みの掃除を完了してからDB接続poolを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に掃除する。
 
-WebAuthn応答の検証前にInnoDBの明示トランザクション内で主キーに対する`SELECT … FOR UPDATE`を実行し、ロック取得後に`created_at <= now < expires_at`とceremony、user ID、session hashを確認する。一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。`consume()`は削除のcommit後にchallengeを返す。WebAuthn応答の検証と後続のDB更新はこのトランザクションの終了後に行う。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
+WebAuthn応答の検証前にInnoDBの明示トランザクション内でserviceから渡す`now`を使った期限条件`created_at <= %s`、`expires_at > %s`付きの主キー`SELECT … FOR UPDATE`を実行する。SQLが返したchallengeのceremony、user ID、session hashをサービスが確認し、一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。期限判定に使う`now`はロック待ちより前に取得されるため、待機中に期限を過ぎる場合がある。`consume()`は削除のcommit後にchallengeを返す。WebAuthn応答の検証と後続のDB更新はこのトランザクションの終了後に行う。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 
 ### 計画PR 07のWebAuthn検証境界
 

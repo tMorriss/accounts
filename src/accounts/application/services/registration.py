@@ -29,8 +29,5 @@ class RegistrationService:
             active = await repositories.sessions.find_active(session.session_id_hash, int(time()), for_update=True)
             if active != session:
                 return False
-            # 行ロックを待つ間にsessionの有効期限を過ぎる場合がある。
             now = int(time())
-            if not session.created_at <= now < session.expires_at:
-                return False
             return await repositories.credentials.insert(session.user_id, credential, display_name, now)

@@ -84,6 +84,7 @@ def test_login(endpoint, private_key, public_key, case, monkeypatch):
             consumable = case not in ('replay', 'expired', 'wrong_ceremony')
             challenge_row = {
                 'replay': None,
+                'expired': None,
                 'wrong_ceremony': (nonce, 'registration', owner, SESSION.session_id_hash, *params[-2:]),
             }.get(case, challenge)
             rows = [challenge_row]
@@ -127,8 +128,13 @@ def test_login(endpoint, private_key, public_key, case, monkeypatch):
             assert not data and 'HttpOnly' in cookie and 'Secure' in cookie and 'SameSite=lax' in cookie
             queries = [call.args for call in cursor.execute.await_args_list]
             assert cursor.fetchone.await_count == len(rows)
-            (challenge_read,) = [q for q, _ in queries if 'FROM `challenge` WHERE `challenge_id`' in q and 'SELECT' in q]
+            (challenge_read,) = [q for q, _ in queries if 'FROM `challenge`' in q and '`challenge_id` = UNHEX(%s)' in q and 'SELECT' in q]
             assert 'FOR UPDATE' in challenge_read
+            assert '`created_at` <= %s' in challenge_read
+            assert '`expires_at` > %s' in challenge_read
+            (challenge_read_params,) = [p for q, p in queries if q == challenge_read]
+            lookup_now = params[-1] if case == 'expired' else params[-2]
+            assert challenge_read_params == (UUID(options['challenge_id']).hex, lookup_now, lookup_now)
             challenge_deletes = [q for q, _ in queries if 'DELETE FROM `challenge` WHERE `challenge_id`' in q]
             assert len(challenge_deletes) == consumable
             writes = [p for q, p in queries if 'INSERT INTO `session`' in q]
