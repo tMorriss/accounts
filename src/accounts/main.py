@@ -19,8 +19,9 @@ from accounts.infrastructure.di import (
     SessionProvider,
     WebAuthnProvider,
 )
+from accounts.web.dependencies import PageLoginRequired
 from accounts.web.routes.authentication import router as authentication_router
-from accounts.web.routes.pages import PageLoginRequired, redirect_to_login
+from accounts.web.routes.pages import redirect_to_login
 from accounts.web.routes.pages import router as pages_router
 from accounts.web.routes.registration import router as registration_router
 

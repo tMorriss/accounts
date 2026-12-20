@@ -12,6 +12,12 @@ from accounts.domain.session_id import SessionId
 from accounts.web.security.cookies import SESSION_COOKIE_NAME, clear_auth_cookie
 
 
+class PageLoginRequired(Exception):
+    def __init__(self, cookie_domain: str | None) -> None:
+        super().__init__()
+        self.cookie_domain = cookie_domain
+
+
 @inject
 async def resolve_session(
     request: Request, sessions: FromDishka[SessionService], session_id_type: FromDishka[type[SessionId]]
@@ -22,6 +28,13 @@ async def resolve_session(
     except ValueError:
         return None
     return await sessions.authenticate(session_id)
+
+
+@inject
+async def require_page_session(session: Annotated[Session | None, Depends(resolve_session)], settings: FromDishka[Settings]) -> Session:
+    if session is None:
+        raise PageLoginRequired(settings.cookie_domain)
+    return session
 
 
 @inject

@@ -1,32 +1,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
 
-from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from accounts.config import Settings
-from accounts.domain.models import Session
-from accounts.web.dependencies import resolve_session
+from accounts.web.dependencies import PageLoginRequired, require_page_session
 from accounts.web.security.cookies import clear_auth_cookie
 
 MANAGEMENT_PAGE = Path(__file__).resolve().parents[2] / 'templates' / 'management.html'
 PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
-
-
-class PageLoginRequired(Exception):
-    def __init__(self, cookie_domain: str | None) -> None:
-        super().__init__()
-        self.cookie_domain = cookie_domain
-
-
-@inject
-async def require_page_session(session: Annotated[Session | None, Depends(resolve_session)], settings: FromDishka[Settings]) -> Session:
-    if session is None:
-        raise PageLoginRequired(settings.cookie_domain)
-    return session
 
 
 async def redirect_to_login(_request: Request, exc: PageLoginRequired) -> RedirectResponse:
