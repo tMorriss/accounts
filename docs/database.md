@@ -35,7 +35,7 @@
 
 credential IDはグローバル一意制約を置き、`user_id`にindexを置く。秘密鍵は保存しない。credential ID長の上限は選定したWebAuthnライブラリとブラウザー応答に合わせ、切り詰めない。
 
-公開鍵は検証済み登録応答から抽出したCOSEのbytesを保持する。認証時は保存済みの`backup_eligible`が判明していれば応答と照合する。`backup_state`の変化は許容し、認証成功時に署名検証済みの値を保存する。保存値が`NULL`の場合も同じ経路で更新する。`sign_count`は保存値と応答値が両方ゼロなら許容し、いずれかが非ゼロなら応答値が保存値より大きい場合に限り許容する。認証確定時もロックしたcredential行の最新値と照合し、`backup_state`、`sign_count`、`last_used_at`をsession発行と同じトランザクションで保存する。
+公開鍵は検証済み登録応答から抽出したCOSEのbytesを保持する。認証時は保存済みの`backup_eligible`が判明していれば応答と照合する。`backup_state`の変化は許容し、認証成功時に署名検証済みの値を保存する。保存値が`NULL`の場合も同じ経路で更新する。`sign_count`は保存値と応答値が両方ゼロなら許容し、いずれかが非ゼロなら応答値が保存値より大きい場合に限り許容する。検証前にcredential行を`SELECT ... FOR UPDATE`で取得して最新値を使う。成功時は同じトランザクションで`backup_state`、`sign_count`、`last_used_at`を保存し、sessionを発行する。
 
 ## `session`
 
@@ -100,7 +100,7 @@ session・challengeとも、発行結果の返却は期限切れ行の削除完�
 
 ## トランザクション境界
 
-- 認証成功: credentialの利用情報更新とsession作成を確定する。
+- 認証: challenge消費の確定後に別のトランザクションを開始し、credential行をロックしてからWebAuthn応答を検証する。成功時はcredentialの利用情報更新とsession作成を同時に確定する。
 - challenge消費: WebAuthn応答の検証前にrowをロックし、期限・ceremony・user/sessionの紐付けを確認して削除を確定する。
 - credential追加: 初回を含め、WebAuthn応答の検証成功後にsession rowをロックし、失効状態と有効期限を再確認してからcredential作成を確定する。
 - credential削除: 同一ユーザーのcredential数確認と削除を競合に強いトランザクションで行い、最後の1件を削除しない。
