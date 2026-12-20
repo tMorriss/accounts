@@ -170,7 +170,9 @@ session認可は各requestでCookie IDをhash化し、SQLで期限内のsession�
 
 画面実装に大きなSPA frameworkが必要な要件は現時点でない。静的HTMLと最小のJavaScriptを第一候補とし、依存追加が必要ならPR内に理由を記す。CSPはWebAuthnと選択したasset方式を許しつつ、不要なinline/evalを避ける。
 
-計画PR 10の管理画面は、管理APIと共通の認証依存 `resolve_session` で有効なsessionを確認してから `src/accounts/templates/` のHTMLを返す。認証できない場合はCookieを消去し、`303 See Other` で `/login` へ案内する。HTMLとリダイレクトは `Cache-Control: no-store` を付ける。シェルには固定の文言だけを置く。表示項目を追加する際は、HTML側でエスケープするか、JavaScriptで `textContent` に設定する。
+管理画面のルーターは `require_page_session`、管理APIのルーターは `require_session` を共通依存に設定する。どちらも `resolve_session` で有効なsessionを確認する。公開の `/login`、ログイン開始・完了API、`/static/` はそれぞれ保護対象のルーターの外で提供する。
+
+計画PR 10の管理画面は、認証に成功すると `src/accounts/templates/` のHTMLを返す。認証できない場合はCookieを消去し、`303 See Other` で `/login` へ案内する。HTMLとリダイレクトは `Cache-Control: no-store` を付ける。シェルには固定の文言だけを置く。表示項目を追加する際は、HTML側でエスケープするか、JavaScriptで `textContent` に設定する。
 
 公開用CSSやJavaScriptは `src/accounts/static/` に置き、画面は同一originの `/static/` を参照する。開発・テストではFastAPIの `StaticFiles` で配信する。本番では計画PR 15でNginxによる直接配信を整備する。管理画面と利用者ごとのデータはFastAPIの認証済みルートから提供する。
 

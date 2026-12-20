@@ -20,6 +20,7 @@ from accounts.infrastructure.di import (
     WebAuthnProvider,
 )
 from accounts.web.routes.authentication import router as authentication_router
+from accounts.web.routes.pages import PageLoginRequired, redirect_to_login
 from accounts.web.routes.pages import router as pages_router
 from accounts.web.routes.registration import router as registration_router
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await dishka_container.close()
 
     app = FastAPI(title='Personal Accounts', lifespan=lifespan)
+    app.add_exception_handler(PageLoginRequired, redirect_to_login)
     app.include_router(pages_router)
     app.include_router(authentication_router)
     app.include_router(registration_router)

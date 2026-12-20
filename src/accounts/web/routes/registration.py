@@ -14,7 +14,7 @@ from accounts.web.security.csrf import require_allowed_origin
 
 router = APIRouter(
     prefix='/api/credentials',
-    dependencies=[Depends(require_allowed_origin)],
+    dependencies=[Depends(require_allowed_origin), Depends(require_session)],
     responses={
         401: {'description': '有効なセッションが必要'},
         403: {'description': '許可されていないOrigin'},
