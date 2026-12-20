@@ -4,6 +4,7 @@ from typing import Annotated
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
 
 from accounts.application.services.sessions import SessionService
 from accounts.config import Settings
@@ -35,6 +36,12 @@ async def require_page_session(session: Annotated[Session | None, Depends(resolv
     if session is None:
         raise PageLoginRequired(settings.cookie_domain)
     return session
+
+
+async def redirect_to_login(_request: Request, exc: PageLoginRequired) -> RedirectResponse:
+    response = RedirectResponse('/login', status_code=status.HTTP_303_SEE_OTHER, headers={'Cache-Control': 'no-store'})
+    clear_auth_cookie(response, cookie_domain=exc.cookie_domain)
+    return response
 
 
 @inject
