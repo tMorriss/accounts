@@ -24,6 +24,14 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 2. `POST /api/credentials/verify` に `challenge_id` と `attestation`（作成したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。任意の `display_name` は、空白だけの値を除く1〜100文字の表示可能な文字列とする。未指定と `null` は表示名なしとして保存する。
 3. 成功時は本文なしの204。無効な応答、期限切れや使用済みのchallenge、紐付けの不一致、credential IDの重複は共通の400となる。optionsを再取得してやり直す。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
 
+## パスキー一覧・削除
+
+両方のAPIで有効な `__Secure-auth` Cookieが必須。無効なセッションは401となる。削除には許可されたHTTPSの `Origin` も必要で、欠落・重複・不一致は403となる。
+
+- `GET /api/credentials` は200で現在のユーザーのパスキーを、登録日時とcredential IDの昇順でJSON配列として返す。各要素は `credential_id`、`display_name`、`created_at`、`last_used_at` を持つ。日時はUnix秒で、表示名や最終利用日時が未記録なら該当値は `null` となる。未登録なら空の配列を返す。
+- `DELETE /api/credentials/{credential_id}` は一覧の `credential_id` をパスの1セグメントに渡す。IDはパディングなしの正規のBase64URLで、デコード後は1〜1024 bytesとする。URLでそのまま使用できる。
+- 削除成功は本文なしの204。形式が無効、対象が存在しない、または他ユーザーに属する場合は共通の404。自分の最後の1件なら409で、別のパスキーの登録と紛失時の管理CLIによる復旧を案内する。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
+
 ## ログイン・パスキー登録試行の制限超過
 
 ログインとパスキー登録の開始・完了APIは、送信元IPごとに[レート制限](architecture.md#ログインパスキー登録試行のレート制限)の枠を共有する。枠を使い切ると、プロキシが4経路すべてでHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証・登録失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。

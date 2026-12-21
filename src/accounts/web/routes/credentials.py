@@ -1,0 +1,94 @@
+import base64
+from typing import Annotated, TypedDict
+
+from dishka.integrations.fastapi import FromDishka, inject
+from fastapi import APIRouter, Depends, Response
+from fastapi.responses import JSONResponse
+
+from accounts.application.services.credentials import CredentialService
+from accounts.domain.models import MAX_CREDENTIAL_ID_BYTES, Session
+from accounts.web.dependencies import require_session
+from accounts.web.security.csrf import require_allowed_origin
+
+router = APIRouter(
+    prefix='/api/credentials',
+    dependencies=[Depends(require_session)],
+    responses={401: {'description': '有効なセッションが必要'}, 500: {'description': '処理失敗'}},
+)
+HEADERS = {'Cache-Control': 'no-store'}
+MAX_ENCODED_ID_LENGTH = (MAX_CREDENTIAL_ID_BYTES * 4 + 2) // 3
+
+
+class CredentialItem(TypedDict):
+    credential_id: str
+    display_name: str | None
+    created_at: int
+    last_used_at: int | None
+
+
+def _encode_id(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b'=').decode('ascii')
+
+
+def _decode_id(value: str) -> bytes | None:
+    if not 1 <= len(value) <= MAX_ENCODED_ID_LENGTH:
+        return None
+    try:
+        decoded = base64.b64decode(value + '=' * (-len(value) % 4), altchars=b'-_', validate=True)
+    except ValueError:
+        return None
+    return decoded if _encode_id(decoded) == value else None
+
+
+@router.get('', response_model=list[CredentialItem])
+@inject
+async def list_credentials(session: Annotated[Session, Depends(require_session)], service: FromDishka[CredentialService]) -> Response:
+    try:
+        credentials = await service.list_owned(session.user_id)
+    except Exception:
+        return Response(status_code=500, headers=HEADERS)
+    return JSONResponse(
+        [
+            {
+                'credential_id': _encode_id(credential.credential_id),
+                'display_name': credential.display_name,
+                'created_at': credential.created_at,
+                'last_used_at': credential.last_used_at,
+            }
+            for credential in credentials
+        ],
+        headers=HEADERS,
+    )
+
+
+@router.delete(
+    '/{credential_id}',
+    status_code=204,
+    dependencies=[Depends(require_allowed_origin)],
+    responses={
+        403: {'description': '許可されていないOrigin'},
+        404: {'description': 'パスキーが見つからない'},
+        409: {'description': '最後のパスキーは削除不可'},
+    },
+)
+@inject
+async def delete_credential(
+    credential_id: str, session: Annotated[Session, Depends(require_session)], service: FromDishka[CredentialService]
+) -> Response:
+    missing = JSONResponse({'detail': 'パスキーが見つかりません。'}, status_code=404, headers=HEADERS)
+    decoded = _decode_id(credential_id)
+    if decoded is None:
+        return missing
+    try:
+        result = await service.delete_owned(session.user_id, decoded)
+    except Exception:
+        return Response(status_code=500, headers=HEADERS)
+    if result == 'missing':
+        return missing
+    if result == 'last':
+        return JSONResponse(
+            {'detail': '最後のパスキーは削除できません。先に別のパスキーを登録してください。紛失時は管理CLIで復旧できます。'},
+            status_code=409,
+            headers=HEADERS,
+        )
+    return Response(status_code=204, headers=HEADERS)
