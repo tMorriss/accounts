@@ -5,10 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>アカウント管理</title>
     <link rel="stylesheet" href="/static/accounts.css">
+    <script type="module" src="/static/credentials.js"></script>
   </head>
   <body>
     <main class="page">
       <h1 class="title">アカウント管理</h1>
+      <section class="passkeys" aria-labelledby="passkeys-title">
+        <h2 id="passkeys-title">パスキー</h2>
+        <form id="add-passkey">
+          <fieldset id="add-fields" disabled>
+            <label for="display-name">表示名（任意）</label>
+            <input id="display-name" type="text">
+            <button class="primary-button" type="submit">パスキーを追加</button>
+          </fieldset>
+        </form>
+        <p class="status" id="operation-status" role="status"></p>
+        <p class="status" id="list-status" role="status"></p>
+        <button id="retry-list" type="button" hidden>一覧を再読み込み</button>
+        <ul class="passkey-list" id="passkey-list" aria-label="登録済みパスキー"></ul>
+        <template id="passkey-row">
+          <li>
+            <span class="passkey-name"></span>
+            <dl>
+              <dt>登録日時</dt>
+              <dd class="created-at"></dd>
+              <dt>最終利用日時</dt>
+              <dd class="last-used-at"></dd>
+            </dl>
+            <button type="button">削除</button>
+          </li>
+        </template>
+      </section>
     </main>
   </body>
 </html>

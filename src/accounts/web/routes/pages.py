@@ -7,20 +7,24 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from accounts.web.dependencies import require_page_session
 
-MANAGEMENT_PAGE = Path(__file__).resolve().parents[2] / 'templates' / 'management.html'
+TEMPLATES = Path(__file__).resolve().parents[2] / 'templates'
 PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+PAGE_HEADERS = {'Cache-Control': 'no-store', 'Content-Security-Policy': PAGE_CSP}
 
 
-router = APIRouter(
+router = APIRouter()
+
+
+@router.get('/login', response_class=HTMLResponse)
+async def login_page() -> FileResponse:
+    return FileResponse(TEMPLATES / 'login.html', media_type='text/html; charset=utf-8', headers=PAGE_HEADERS)
+
+
+@router.get(
+    '/',
+    response_class=HTMLResponse,
     dependencies=[Depends(require_page_session)],
     responses={303: {'description': 'ログイン画面へ移動'}},
 )
-
-
-@router.get('/', response_class=HTMLResponse)
 async def management_page() -> FileResponse:
-    return FileResponse(
-        MANAGEMENT_PAGE,
-        media_type='text/html; charset=utf-8',
-        headers={'Cache-Control': 'no-store', 'Content-Security-Policy': PAGE_CSP},
-    )
+    return FileResponse(TEMPLATES / 'management.html', media_type='text/html; charset=utf-8', headers=PAGE_HEADERS)

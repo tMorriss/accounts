@@ -178,7 +178,7 @@ def test_lifespan_closes_container_after_success_and_exception(main_module: obje
     assert container.closed == 2
 
 
-def test_management_page_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
+def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
     pool = MagicMock(wait_closed=AsyncMock())
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock())
     cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
@@ -213,6 +213,23 @@ def test_management_page_and_static_files(monkeypatch: pytest.MonkeyPatch, main_
             assert headers[b'content-type'].startswith(b'text/css')
             assert b'.page' in css
             assert (await get('/static/management.html', []))[0] == 404
+            assert (await get('/static/login.html', []))[0] == 404
+
+            for script in ('login.js', 'credentials.js', 'api.js'):
+                status, headers, _ = await get(f'/static/{script}', [])
+                assert status == 200
+                assert b'javascript' in headers[b'content-type']
+
+            status, headers, body = await get('/login', [])
+            assert status == 200
+            assert headers[b'content-type'].startswith(b'text/html')
+            assert headers[b'cache-control'] == b'no-store'
+            assert b"script-src 'self'" in headers[b'content-security-policy']
+            assert b'set-cookie' not in headers
+            assert b'src="/static/login.js"' in body
+            assert body.count(b'<button ') == 1
+            assert b'<input ' not in body
+            cursor.execute.assert_not_awaited()
 
             for cookie in ([], [(b'cookie', b'__Secure-auth=invalid')], valid_cookie):
                 cursor.fetchone.return_value = None
@@ -235,6 +252,8 @@ def test_management_page_and_static_files(monkeypatch: pytest.MonkeyPatch, main_
             assert b'set-cookie' not in headers
             assert '<h1 class="title">アカウント管理</h1>' in body.decode()
             assert b'href="/static/accounts.css"' in body
+            assert b'src="/static/credentials.js"' in body
+            assert b'id="passkey-list"' in body
             assert session_id.encode().encode() not in body
 
     asyncio.run(exercise())
