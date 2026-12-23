@@ -16,6 +16,7 @@ router = APIRouter(
     responses={401: {'description': '有効なセッションが必要'}, 500: {'description': '処理失敗'}},
 )
 HEADERS = {'Cache-Control': 'no-store'}
+CREDENTIAL_NOT_FOUND = JSONResponse({'detail': 'パスキーが見つかりません。'}, status_code=404, headers=HEADERS)
 MAX_ENCODED_ID_LENGTH = (MAX_CREDENTIAL_ID_BYTES * 4 + 2) // 3
 
 
@@ -75,16 +76,15 @@ async def list_credentials(session: Annotated[Session, Depends(require_session)]
 async def delete_credential(
     credential_id: str, session: Annotated[Session, Depends(require_session)], service: FromDishka[CredentialService]
 ) -> Response:
-    missing = JSONResponse({'detail': 'パスキーが見つかりません。'}, status_code=404, headers=HEADERS)
     decoded = _decode_id(credential_id)
     if decoded is None:
-        return missing
+        return CREDENTIAL_NOT_FOUND
     try:
         result = await service.delete_owned(session.user_id, decoded)
     except Exception:
         return Response(status_code=500, headers=HEADERS)
     if result == 'missing':
-        return missing
+        return CREDENTIAL_NOT_FOUND
     if result == 'last':
         return JSONResponse(
             {'detail': '最後のパスキーは削除できません。先に別のパスキーを登録してください。紛失時は管理CLIで復旧できます。'},

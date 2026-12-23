@@ -17,7 +17,7 @@ class MariaDBCredentialRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    async def list_owned(self, user_id: UUID) -> list[CredentialSummary]:
+    async def list(self, user_id: UUID) -> list[CredentialSummary]:
         async with self._connection.cursor() as cursor:
             await cursor.execute(
                 """
@@ -29,7 +29,7 @@ class MariaDBCredentialRepository:
             )
             return [CredentialSummary(*row) for row in await cursor.fetchall()]
 
-    async def lock_owned_ids(self, user_id: UUID) -> set[bytes]:
+    async def lock(self, user_id: UUID) -> set[bytes]:
         async with self._connection.cursor() as cursor:
             await cursor.execute(
                 """
@@ -40,7 +40,7 @@ class MariaDBCredentialRepository:
             )
             return {credential_id for (credential_id,) in await cursor.fetchall()}
 
-    async def delete_owned(self, user_id: UUID, credential_id: bytes) -> None:
+    async def delete(self, user_id: UUID, credential_id: bytes) -> None:
         async with self._connection.cursor() as cursor:
             await cursor.execute(
                 'DELETE FROM `credential` WHERE `user_id` = UNHEX(%s) AND `credential_id` = UNHEX(%s)',
