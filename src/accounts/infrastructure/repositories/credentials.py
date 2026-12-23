@@ -8,6 +8,7 @@ from asyncmy.errors import IntegrityError
 
 from accounts.application.ports import LoginRepositories, RegistrationRepositories
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration
+from accounts.domain.models import CredentialSummary
 from accounts.infrastructure.database import Database
 from accounts.infrastructure.repositories.sessions import MariaDBSessionRepository
 
@@ -15,6 +16,36 @@ from accounts.infrastructure.repositories.sessions import MariaDBSessionReposito
 class MariaDBCredentialRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
+
+    async def list(self, user_id: UUID) -> list[CredentialSummary]:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                """
+                SELECT `credential_id`, `display_name`, `created_at`, `last_used_at`
+                FROM `credential` WHERE `user_id` = UNHEX(%s)
+                ORDER BY `created_at`, `credential_id`
+                """,
+                (user_id.hex,),
+            )
+            return [CredentialSummary(*row) for row in await cursor.fetchall()]
+
+    async def lock(self, user_id: UUID) -> set[bytes]:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                """
+                SELECT `credential_id` FROM `credential` WHERE `user_id` = UNHEX(%s)
+                ORDER BY `credential_id` FOR UPDATE
+                """,
+                (user_id.hex,),
+            )
+            return {credential_id for (credential_id,) in await cursor.fetchall()}
+
+    async def delete(self, user_id: UUID, credential_id: bytes) -> None:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                'DELETE FROM `credential` WHERE `user_id` = UNHEX(%s) AND `credential_id` = UNHEX(%s)',
+                (user_id.hex, credential_id.hex()),
+            )
 
     async def insert(self, user_id: UUID, credential: VerifiedRegistration, display_name: str | None, now: int) -> bool:
         transports = None if credential.transports is None else json.dumps(credential.transports)
@@ -84,3 +115,9 @@ async def login_transaction(database: Database) -> AsyncIterator[LoginRepositori
 async def registration_transaction(database: Database) -> AsyncIterator[RegistrationRepositories]:
     async with database.transaction() as connection:
         yield RegistrationRepositories(MariaDBCredentialRepository(connection), MariaDBSessionRepository(connection))
+
+
+@asynccontextmanager
+async def credential_management_transaction(database: Database) -> AsyncIterator[MariaDBCredentialRepository]:
+    async with database.transaction() as connection:
+        yield MariaDBCredentialRepository(connection)

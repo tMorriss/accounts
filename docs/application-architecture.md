@@ -139,7 +139,9 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 
 ### credential削除
 
-同一ユーザーのcredential数を競合に強いtransaction内で検査し、最後の1件なら削除を拒否する。所有者の異なるcredential IDの存在を応答から区別しない。
+`CredentialService`は、認証済みセッションのuser IDを使って一覧・削除を行う。一覧は表示用の項目だけをDBから取得する。
+
+削除時は対象ユーザーのcredential IDを同じ順序で `SELECT ... FOR UPDATE` し、所有と件数を確認する。対象行があり2件以上ある場合に限り、同一トランザクションでuser IDとcredential IDを条件に削除する。並行する削除はロックを待ち、先行処理の確定後の状態で件数を判定する。所有者の異なるcredential IDと存在しないIDは共通の応答を返す。
 
 ### sessionとログアウト
 

@@ -7,7 +7,7 @@ from typing import Protocol
 from uuid import UUID
 
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration
-from accounts.domain.models import Challenge, Session, SessionClientMetadata
+from accounts.domain.models import Challenge, CredentialSummary, Session, SessionClientMetadata
 
 type Cleanup = Callable[[], Awaitable[None]]
 type CleanupScheduler = Callable[[Cleanup], None]
@@ -69,3 +69,12 @@ class RegistrationRepositories:
 
 
 type RegistrationTransaction = Callable[[], AbstractAsyncContextManager[RegistrationRepositories]]
+
+
+class CredentialManagementRepository(Protocol):
+    async def list(self, user_id: UUID) -> list[CredentialSummary]: ...
+    async def lock(self, user_id: UUID) -> set[bytes]: ...
+    async def delete(self, user_id: UUID, credential_id: bytes) -> None: ...
+
+
+type CredentialManagementTransaction = Callable[[], AbstractAsyncContextManager[CredentialManagementRepository]]

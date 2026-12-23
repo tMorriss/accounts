@@ -4,6 +4,16 @@ from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
+MAX_CREDENTIAL_ID_BYTES = 1024
+
+
+@dataclass(frozen=True, slots=True)
+class CredentialSummary:
+    credential_id: bytes
+    display_name: str | None
+    created_at: int
+    last_used_at: int | None
+
 
 @dataclass(frozen=True, slots=True)
 class Session:

@@ -15,12 +15,14 @@ from accounts.infrastructure.di import (
     ApplicationProvider,
     ChallengeProvider,
     CleanupProvider,
+    CredentialProvider,
     DatabaseProvider,
     SessionProvider,
     WebAuthnProvider,
 )
 from accounts.web.dependencies import PageLoginRequired, redirect_to_login
 from accounts.web.routes.authentication import router as authentication_router
+from accounts.web.routes.credentials import router as credentials_router
 from accounts.web.routes.pages import router as pages_router
 from accounts.web.routes.registration import router as registration_router
 
@@ -33,6 +35,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CleanupProvider(),
         SessionProvider(),
         ChallengeProvider(),
+        CredentialProvider(),
         WebAuthnProvider(),
         FastapiProvider(),
     )
@@ -51,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages_router)
     app.include_router(authentication_router)
     app.include_router(registration_router)
+    app.include_router(credentials_router)
     app.mount('/static', StaticFiles(directory=Path(__file__).with_name('static')), name='static')
     setup_dishka(container=container, app=app)
     return app

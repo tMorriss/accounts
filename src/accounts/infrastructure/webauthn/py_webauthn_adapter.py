@@ -27,8 +27,7 @@ from webauthn.helpers.structs import (
 )
 
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration, WebAuthn
-
-MAX_CREDENTIAL_ID_BYTES = 1024
+from accounts.domain.models import MAX_CREDENTIAL_ID_BYTES
 
 
 class PyWebAuthnAdapter(WebAuthn):
