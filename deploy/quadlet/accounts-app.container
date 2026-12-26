@@ -1,26 +1,17 @@
-[Unit]
-Requires=accounts-db.service
-After=accounts-db.service
-
 [Container]
 Image=localhost/accounts:deployment
 Pull=never
 ContainerName=accounts-app
-Network=accounts.network
 UserNS=keep-id:uid=10001,gid=10001
 User=10001
 Group=10001
 DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true
-Volume=/var/lib/accounts/run:/run/accounts:Z
-Environment=DATABASE_HOST=db DATABASE_PORT=3306 DATABASE_NAME=accounts DATABASE_USER=accounts
+Volume=/var/lib/accounts/run:/run/accounts:z
 EnvironmentFile=%h/.config/accounts/app.env
 Secret=accounts-db-password,type=env,target=DATABASE_PASSWORD
 
 [Service]
 Restart=on-failure
 RestartSec=5s
-
-[Install]
-WantedBy=default.target

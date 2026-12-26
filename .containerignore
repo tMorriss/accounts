@@ -6,3 +6,6 @@
 !src/**
 **/__pycache__/
 **/*.py[cod]
+!deploy/
+!deploy/nginx/
+!deploy/nginx/nginx.conf

@@ -30,7 +30,7 @@ PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定�
 
 ## 本番デプロイ
 
-計画PR 15で、rootless PodmanのQuadlet、MariaDBの永続volume、Nginxの配信設定を追加した。初回起動、DB初期化、パスキー登録、復旧は[運用・デプロイ](docs/operations.md)を参照する。
+計画PR 15で、FastAPIとNginxのrootless Podman用Quadlet、外部MariaDBへの接続手順を追加した。初回起動、DB初期化、パスキー登録、復旧は[運用・デプロイ](docs/operations.md)を参照する。
 
 ## ローカル起動（開発用）
 
