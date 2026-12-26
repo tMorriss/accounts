@@ -1,5 +1,5 @@
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
-FROM docker.io/library/python:3.15-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017 AS python
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+FROM docker.io/library/python:3.15.3-slim-bookworm AS python
 
 FROM python AS build
 COPY --from=uv /uv /usr/local/bin/uv
