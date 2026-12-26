@@ -213,7 +213,7 @@ PR 10は認可済みの空の管理画面シェルと共通フロントエンド
 
 **チャットに貼る指示**
 
-> 共通指示と必読仕様を確認し、PR 15だけを実装してください。アプリケーションとMariaDBを内部接続するPodman向け配布定義、非root・不要capability削減・read-only filesystem等の実現可能なhardening、永続DB volume、`database/initial_schema.sql`の初期適用手順、起動・復旧手順を整備してください。インターネット側へDB/app portを直接公開せず、秘密値を含む`.env`や実値入りサンプルをコミットしないでください。proxy trust、HTTPS/HSTS、RP ID/origin、COOKIE_DOMAINの運用上の整合を説明し、初回セットアップは管理CLIを使って記載してください。別のcleanup定期処理やEvent Schedulerを導入しないでください。
+> 共通指示と必読仕様を確認し、PR 15だけを実装してください。アプリケーションとNginxを実行し、管理外のMariaDBへプライベート経路で接続するPodman向け配布定義、非root・不要capability削減・read-only filesystem等の実現可能なhardening、`database/initial_schema.sql`の初期適用手順、起動・復旧手順を整備してください。インターネット側へDB/app portを直接公開せず、秘密値を含む`.env`や実値入りサンプルをコミットしないでください。proxy trust、HTTPS/HSTS、RP ID/origin、COOKIE_DOMAINの運用上の整合を説明し、初回セットアップは管理CLIを使って記載してください。別のcleanup定期処理やEvent Schedulerを導入しないでください。
 
 > 本番では、アプリと同じリリースの公開用静的ファイルをNginxに配置し、画面と同一のHTTPS originにある `/static/` から直接配信してください。画面とAPIはFastAPIに転送してください。配信対象と公開前の確認項目は[運用・デプロイ](docs/operations.md#本番の静的ファイル配信)に従ってください。
 

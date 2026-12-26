@@ -1,0 +1,7 @@
+FROM docker.io/library/nginx:1.30.9-alpine
+COPY --chmod=0644 deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=0644 src/accounts/static/*.css src/accounts/static/*.js /srv/accounts/public/static/
+RUN chmod 0755 /srv/accounts /srv/accounts/public /srv/accounts/public/static
+USER 10001:10001
+ENTRYPOINT ["nginx"]
+CMD ["-g", "daemon off;"]

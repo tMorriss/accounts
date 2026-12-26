@@ -1,0 +1,17 @@
+[Container]
+Image=localhost/accounts:deployment
+Pull=never
+ContainerName=accounts-app
+UserNS=keep-id:uid=10001,gid=10001
+User=10001
+Group=10001
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+Volume=/var/lib/accounts/run:/run/accounts:z
+EnvironmentFile=%h/.config/accounts/app.env
+Secret=accounts-db-password,type=env,target=DATABASE_PASSWORD
+
+[Service]
+Restart=on-failure
+RestartSec=5s

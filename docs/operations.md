@@ -4,15 +4,15 @@
 
 - インターネット公開のため、NginxでTLSを終端し、HTTPアクセスをHTTPSへ転送する。画面とAPIはFastAPIへ転送する。
 - WebAuthn RP IDは公開ホスト名、originはそのHTTPS originと一致させる。DNS、TLS証明書、originは事前に用意する。
-- PodmanではアプリケーションとMariaDBを内部ネットワークで接続する。MariaDBをホストの外部ネットワークへ公開しない。
+- PodmanではNginxとアプリケーションを実行する。アプリは管理外のMariaDBへプライベートネットワークで接続する。
 - 初期運用はアプリ1レプリカ。コンテナは非root実行、不要なLinux capability削除、read-only root filesystem等を可能な範囲で適用する。
-- 永続DB volumeを設け、コンテナを再作成してもDBデータを保持する。
+- DBの永続化とバックアップはMariaDBの管理側で行う。
 
 ## 本番の静的ファイル配信
 
-Nginxの設定と配布定義は計画PR 15で追加する。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
+[Nginxの設定例](../deploy/nginx/accounts.conf)を使う。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
 
-公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、対応するリクエストがFastAPIへ転送されないことを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
+公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、検証環境ではアプリを停止した状態でも同じファイルを取得できることを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
 
 ## ログイン・パスキー登録試行の制限と公開前確認
 
@@ -20,7 +20,7 @@ Nginxの設定と配布定義は計画PR 15で追加する。本番では画面�
 
 - アプリへの直接接続を遮断し、同じAPIに転送する経路にはクエリ文字列やパス表記にかかわらず同じ制限を適用する。
 - 検証環境では満杯の枠から始め、同じIPで4経路に要求を分けて6秒未満に計5回転送させる。補充で1トークンに達するまでは、同じIPからの次の要求が4経路すべてで[429](api.md#ログインパスキー登録試行の制限超過)になることを確認する。
-- 転送ヘッダーの変更や経路の切り替えで枠が増えず、別のIPからは転送できることを確認する。制限超過時はアプリへ転送されず、CookieとDBが変化しないこと、および最後の転送から6秒後には同じIPから再び転送できることを確認する。登録経路の確認には有効なsessionを使う。
+- 転送ヘッダーの変更や経路の切り替えで枠が増えず、別のIPからは転送できることを確認する。制限超過時はアプリへ転送されず、CookieとDBが変化しないこと、および枠を使い切ってから約6秒後に同じIPから再び転送できることを確認する。Nginxの `limit_req` は補充速度を整数で扱うため、検証では約6.1秒待つ。登録経路の確認には有効なsessionを使う。
 
 ## 環境変数
 
@@ -40,23 +40,69 @@ Nginxの設定と配布定義は計画PR 15で追加する。本番では画面�
 | `SESSION_ABSOLUTE_TTL_SECONDS` | いいえ | 初期値2592000秒（30日） |
 | `LOG_LEVEL` | いいえ | ログレベル |
 
-実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、Podman secret相当の仕組みが利用可能ならsecret mountを優先し、アプリの設定層で安全に読み込む方式を検討する。
+実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、配布定義ではPodman secretからコンテナ起動時に環境変数へ注入する。アプリに渡す資格情報は専用DBユーザーのものに限る。サービス用OSアカウントやPodmanへのアクセスは管理者に限定する。
 
 アプリケーションは`WEBAUTHN_RP_ID`、`WEBAUTHN_ORIGINS`、`COOKIE_DOMAIN`のhost名や相互の整合性を検証しない。運用者が公開hostに合う値を設定し、`WEBAUTHN_ORIGINS`にはカンマ区切りで許可するHTTPS originを列挙する。`COOKIE_DOMAIN`にはPublic Suffixではないregistrable domainを指定する。`COOKIE_DOMAIN`未設定時はhost-only cookieを使う。
 
 ## 初回セットアップ
 
-1. DNS、HTTPS、RP ID、originを確定する。公開ホスト名が変わると既存credentialを使えなくなる可能性がある。
-2. MariaDBを起動し、最小権限のアプリ用DBユーザーを作成する。
-3. デプロイ環境に環境変数とDB secretを注入する。
-4. 空のアプリ用databaseに[`database/initial_schema.sql`](../database/initial_schema.sql)を適用する。手順は次の節を参照する。
-5. 管理CLIで最初のuserを作成する。
-6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-auth` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
-7. 管理画面からcredentialを追加し、その後はパスキーでログインする。
+### ホストの準備
+
+systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanとpastaを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
+
+```sh
+sudo loginctl enable-linger accounts-svc
+sudo install -d -m 0755 /var/lib/accounts
+sudo install -d -m 0700 -o accounts-svc /var/lib/accounts/run
+```
+
+2つのコンテナだけが同じサービス用UIDでソケットディレクトリを共有する。アプリはTCPポートを公開しない。Nginxの公開にはpastaを使い、接続元IPを保持する。既定の定義はホストの80/443を使うため、ホスト管理者はrootlessプロセスがこれらのポートを使用できる設定か確認する（`net.ipv4.ip_unprivileged_port_start` が80以下）。その設定を採用しない場合は、管理者が接続元IPを保持するポート転送を用意し、Quadletのホスト側ポートを割り当て先に合わせる。
+
+### 外部MariaDBの準備
+
+DB管理者が、空の専用データベースとアプリ専用ユーザーを用意する。アプリ実行ホストからのプライベート経路に接続を限定し、管理者権限で [初期スキーマ](#db初期スキーマ) を一度だけ適用する。アプリユーザーには対象データベースの `SELECT`、`INSERT`、`UPDATE`、`DELETE` を付与する。接続経路は管理側で保護する。アプリは起動時にDDLを実行しない。
+
+### イメージと設定
+
+サービス用アカウントで、同じリリースから両イメージをビルドする。
+
+```sh
+podman build -f Containerfile -t localhost/accounts:deployment .
+podman build -f deploy/nginx/Containerfile -t localhost/accounts-nginx:deployment .
+install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts/tls"
+install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
+install -m 0600 deploy/nginx/accounts.conf "$HOME/.config/accounts/nginx.conf"
+```
+
+DB管理者から受け取ったアプリ用パスワードを、秘密管理ツールから末尾改行なしで `podman secret create accounts-db-password -` の標準入力に渡す。権限0600の `~/.config/accounts/app.env` に次の公開設定を記入する。
+
+```dotenv
+DATABASE_HOST=db.example.invalid
+DATABASE_PORT=3306
+DATABASE_NAME=accounts
+DATABASE_USER=accounts
+WEBAUTHN_RP_ID=accounts.example.invalid
+WEBAUTHN_RP_NAME=Accounts
+WEBAUTHN_ORIGINS=https://accounts.example.invalid
+LOG_LEVEL=INFO
+```
+
+RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
+
+`nginx.conf` にある公開ホスト名を置き換え、`tls/` に `fullchain.pem` と `privkey.pem` を配置する。秘密鍵はサービス用アカウントが読める権限0600にする。Nginxは接続情報から `X-Forwarded-For` と `X-Forwarded-Proto` を上書きし、Uvicornは専用Unixソケット経由でそれらを受け入れる。
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start accounts-nginx.service
+podman exec accounts-nginx nginx -t
+podman exec accounts-app accounts status
+```
+
+前述の[静的配信](#本番の静的ファイル配信)と[レート制限](#ログインパスキー登録試行の制限と公開前確認)を確認する。最初のユーザーは[管理CLI](#管理cli)で作る。発行した通常セッションを使い、管理画面でパスキーを登録する。
 
 ## DB初期スキーマ
 
-初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。Linux上で、`DATABASE_NAME`に設定したアプリ用databaseへsudo経由で接続する。
+手動で構築する開発用MariaDBでも初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。Linux上で、`DATABASE_NAME`に設定したアプリ用databaseへsudo経由で接続する。
 
 ```sh
 sudo mariadb "$DATABASE_NAME"
@@ -89,12 +135,12 @@ SOURCE database/initial_schema.sql;
 
 ## 管理CLI
 
-ホスト管理者だけが実行できる環境で、DB初期化と必須環境変数の注入を済ませる。リポジトリのルートで次を実行する。
+DB初期化と必須設定を済ませ、サービス用アカウントから次を実行する。開発環境では `podman exec accounts-app accounts` を `uv run --locked accounts` に置き換えられる。
 
 ```sh
-uv run --locked accounts status
-uv run --locked accounts create-user owner
-uv run --locked accounts status
+podman exec accounts-app accounts status
+podman exec accounts-app accounts create-user owner
+podman exec accounts-app accounts status
 ```
 
 `owner`は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。同名かどうかはDBの照合順序と一意制約で判定する。別の名前で繰り返し作成できる。`status`は全ユーザーのUUIDと名前を表示する。
@@ -102,8 +148,29 @@ uv run --locked accounts status
 初回登録または全credentialを失った際の復旧では、`USER_UUID`を`status`で確認した対象者のUUIDに置き換え、記録されない端末で次を実行する。
 
 ```sh
-uv run --locked accounts issue-session USER_UUID
+podman exec accounts-app accounts issue-session USER_UUID
 ```
 
-- 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行者（Unixでは実UID、それ以外ではユーザー名）、対象のユーザーID、操作名、発行Unix秒が含まれる。
-- ユーザーごとにブラウザープロファイルを分け、初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後に `/sessions` からログアウトしてパスキーでのログインを確認する。
+- 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行UID、対象のユーザーID、操作名、発行Unix秒が含まれる。コンテナ内の実行UIDは10001で共通のため、担当者の識別にはホスト側の管理者操作の監査記録を使う。
+- ユーザーごとにブラウザープロファイルを分け、公開HTTPSホストに `__Secure-auth` を設定する。属性は `Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/` とし、`COOKIE_DOMAIN` を設定している場合は同じDomainを指定する。そのセッションで管理画面でパスキーを追加する。登録後に `/sessions` からログアウトしてパスキーでのログインを確認する。
+
+## 再起動・更新・DB復旧
+
+- 再起動は `systemctl --user restart accounts-app.service accounts-nginx.service` を使う。失敗時は `journalctl --user -u accounts-app -u accounts-nginx` を確認する。
+- 更新時はDB管理側でバックアップを取り、アプリとNginxの両イメージを同じリリースから作成する。更新前の両イメージを保持し、ロールバック時は対で戻す。
+- DB復旧時はアプリを停止し、DB管理側でダンプを検証して復元する。公開を再開する前に、復元先で過去のセッションとchallengeを失効させる。
+
+```sql
+START TRANSACTION;
+DELETE FROM `challenge`;
+DELETE FROM `session`;
+COMMIT;
+```
+
+DB接続先が変わった場合は `app.env` を更新する。アプリを起動し、管理CLIでユーザー一覧を確認する。バックアップ以降に追加・削除したパスキーを確認し、必要なら管理CLIで復旧する。
+
+## Jenkinsからのデプロイ
+
+JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env`、Nginx設定、証明書、Podman secretを使う。
+
+ジョブは同じコミットのFastAPIとNginxをビルドし、Nginxの構文を確認してからQuadletを更新する。起動とDB接続の確認に失敗した場合は以前のQuadlet定義に戻す。復旧用に旧イメージをホストに保持する。
