@@ -145,7 +145,7 @@ CLIは同じDishka provider群からapplication service、repository、transacti
 
 ### sessionとログアウト
 
-session認可は各requestでCookie IDをhash化し、SQLで期限内のsessionを取得する。新規session発行では保存をcommitした後、別transactionで期限切れrowを削除する。session一覧の取得時はサーバー時刻を基準にSQLで有効rowを絞り、画面はAPIが返した取得時点の一覧を表示する。個別/全件失効とlogoutはDBを更新する。全件失効・logoutと、現在sessionの個別失効では、削除のcommit後にrouteがCookieを消去する。認証済みの `GET /sessions` はページを返す際に `SessionService.schedule_cleanup()` で同じ掃除を登録する。掃除の完了は待たず、定期処理も設けない。
+session認可は各requestでCookie IDをhash化し、SQLで期限内のsessionを取得する。新規session発行では保存をcommitした後、別transactionで期限切れrowを削除する。session一覧の取得時はサーバー時刻を基準にSQLで有効rowを絞り、画面はAPIが返した取得時点の一覧を表示する。個別/全件失効とlogoutはDBを更新する。全件失効・logoutと、現在sessionの個別失効では、削除のcommit後にrouteがCookieを消去する。`GET /api/sessions` は一覧の取得に成功した後に `SessionService.schedule_cleanup()` で同じ掃除を登録する。掃除の完了は待たず、定期処理も設けない。
 
 ## HTTP routeとservice対応
 
@@ -212,7 +212,7 @@ Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](h
 
 `ChallengeService`は照合用UUIDv7と暗号学的乱数32 byteを生成する。認証用はuser/sessionの両方を`NULL`とし、登録用は認証済みsessionからuser IDとsession hashを取る。発行時は新規行を`INSERT`してcommitした後、別のトランザクションで`DELETE FROM challenge WHERE expires_at <= %s`を実行する。有効期間の起点はINSERT直前のサーバー時刻とする。
 
-session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`APP` scopeがサービスと掃除用のキューを提供する。ワーカーはHTTP応答やリクエストscopeの終了と独立して、キューに入った掃除を順に実行する。同じ種類の掃除が待機中なら登録をまとめる。管理CLIとWebアプリは通常終了時に、登録済みの掃除を完了してからDB接続poolを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に再度掃除の対象となる。期限切れsessionの掃除は管理画面の表示時にも登録する。
+session・challenge発行サービスは期限切れ行の削除完了を待たず、発行のcommit後に掃除を登録して結果を返す。Dishkaの`APP` scopeがサービスと掃除用のキューを提供する。ワーカーはHTTP応答やリクエストscopeの終了と独立して、キューに入った掃除を順に実行する。同じ種類の掃除が待機中なら登録をまとめる。管理CLIとWebアプリは通常終了時に、登録済みの掃除を完了してからDB接続poolを閉じる。掃除に失敗した場合は秘密値を含まない固定の警告を記録する。取り残した期限切れ行は後続の発行時に再度掃除の対象となる。期限切れsessionの掃除は一覧取得の成功時にも登録する。
 
 WebAuthn応答の検証前にInnoDBの明示トランザクション内でserviceから渡す`now`を使った期限条件`created_at <= %s`、`expires_at > %s`付きの主キー`SELECT … FOR UPDATE`を実行する。SQLが返したchallengeのceremony、user ID、session hashをサービスが確認し、一致した行を同じ接続で主キー指定の`DELETE`により消費する。並行要求はロックを待ち、先行要求が削除をcommitした後のlocking readでは行が取得できない。期限判定に使う`now`はロック待ちより前に取得されるため、待機中に期限を過ぎる場合がある。`consume()`は削除のcommit後にchallengeを返す。WebAuthn応答の検証と後続のDB更新はこのトランザクションの終了後に行う。異なるceremonyや紐付けを持つ行は削除しない。[MariaDBのFOR UPDATE](https://mariadb.com/kb/en/for-update/)
 

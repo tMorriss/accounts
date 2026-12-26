@@ -72,6 +72,7 @@ async def list_sessions(
         items = [_session_item(item) for item in await service.list_active(session.user_id)]
     except Exception:
         return Response(status_code=500, headers=HEADERS)
+    service.schedule_cleanup()
     response.headers.update(HEADERS)
     return items
 

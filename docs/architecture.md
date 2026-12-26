@@ -67,7 +67,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 - 各リクエストでCookie値をハッシュし、DBの有効なsession hashと照合する。
 - 無操作期限は設けず、絶対期限のみを発行から30日とする。`created_at`と`expires_at`をサーバー側で検証し、期限をクライアント値だけで判断しない。
 - 認証成功後は必ず新しいsession IDを発行し、古い匿名challengeや既存sessionを認証済みとして昇格させない。
-- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで`expires_at <= now`のsession rowを削除する。認証済みの `/sessions` 表示時にも同じ削除を登録する。削除はバックグラウンドで実行し、CLIは終了前に登録済みの処理を待つ。定期処理は設けない。
+- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで`expires_at <= now`のsession rowを削除する。`GET /api/sessions` で一覧の取得に成功した場合にも同じ削除を登録する。削除はバックグラウンドで実行し、CLIは終了前に登録済みの処理を待つ。定期処理は設けない。
 - セッション管理画面で現在のCookie値やそのハッシュを表示しない。
 - 認証完了時にUser-Agent、受信したallowlist対象UA-CH、信頼できる接続情報から得た発行元IPをsession rowへスナップショット保存する。CLI発行sessionではこれらをNULLにする。UAとUA-CHは偽装可能なので認証判断には使わない。
 - セッション一覧には発行元IP、User-Agent、UA-CHを表示できる。値は未取得または解析不能の場合があり、利用者の正当性を証明する情報とはみなさない。

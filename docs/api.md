@@ -36,7 +36,7 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 
 4つのAPIすべてで有効な `__Secure-auth` Cookieが必須。認証できない場合は401でCookieを消去する。DELETEとPOSTには許可されたHTTPSの `Origin` も必要で、欠落・重複・不一致は403となる。
 
-- `GET /api/sessions` は200で、現在のユーザーの有効なセッションを `created_at` と `session_handle` の昇順でJSON配列として返す。日時はUnix秒で、各要素は `session_handle`、`created_at`、`expires_at`、`ip_address`、`user_agent`、`sec_ch_ua`、`sec_ch_ua_mobile`、`sec_ch_ua_platform`、`sec_ch_ua_full_version_list`、`sec_ch_ua_platform_version`、`sec_ch_ua_full_version` を持つ。IPアドレスはIPv4またはIPv6の文字列で、未取得のメタデータは `null` となる。Cookie値とそのハッシュは返さない。
+- `GET /api/sessions` は200で、現在のユーザーの有効なセッションを `created_at` と `session_handle` の昇順でJSON配列として返す。日時はUnix秒で、各要素は `session_handle`、`created_at`、`expires_at`、`ip_address`、`user_agent`、`sec_ch_ua`、`sec_ch_ua_mobile`、`sec_ch_ua_platform`、`sec_ch_ua_full_version_list`、`sec_ch_ua_platform_version`、`sec_ch_ua_full_version` を持つ。IPアドレスはIPv4またはIPv6の文字列で、未取得のメタデータは `null` となる。Cookie値とそのハッシュは返さない。一覧の取得に成功すると期限切れ行の削除を登録し、完了を待たずに応答する。
 - `DELETE /api/sessions/{session_handle}` は一覧に含まれるUUID文字列を受け取り、現在のユーザーに属する行を失効する。ハンドルの形式が無効、対象行が存在しない、または他ユーザーに属する場合は共通の404となる。現在のセッションを指定した場合はCookieも消去する。
 - `DELETE /api/sessions` は現在のユーザーの全セッションを失効し、現在のCookieを消去する。
 - `POST /api/logout` は現在のセッションを失効し、Cookieを消去する。
