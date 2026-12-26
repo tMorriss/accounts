@@ -6,7 +6,7 @@ from time import time
 from uuid import UUID, uuid7
 
 from accounts.application.ports import CleanupScheduler, SessionRepository, SessionTransaction
-from accounts.domain.models import Session, SessionClientMetadata
+from accounts.domain.models import Session, SessionClientMetadata, SessionSummary
 from accounts.domain.session_id import SessionId
 
 logger = getLogger(__name__)
@@ -66,6 +66,10 @@ class SessionService:
         session_id_hash = session_id.hash()
         async with self._transaction() as repository:
             return await repository.find_active(session_id_hash, int(time()))
+
+    async def list_active(self, user_id: UUID) -> list[SessionSummary]:
+        async with self._transaction() as repository:
+            return await repository.list_active(user_id, int(time()))
 
     async def revoke(self, user_id: UUID, session_handle: UUID) -> bool:
         async with self._transaction() as repository:
