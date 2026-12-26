@@ -212,8 +212,8 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             assert status == 200
             assert headers[b'content-type'].startswith(b'text/css')
             assert b'.page' in css
-            assert (await get('/static/management.html', []))[0] == 404
-            assert (await get('/static/login.html', []))[0] == 404
+            for template in ('management', 'login', 'passkeys', 'sessions'):
+                assert (await get(f'/static/{template}.html', []))[0] == 404
 
             for script in ('login.js', 'credentials.js', 'api.js'):
                 status, headers, _ = await get(f'/static/{script}', [])
@@ -231,29 +231,41 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             assert b'<input ' not in body
             cursor.execute.assert_not_awaited()
 
-            for cookie in ([], [(b'cookie', b'__Secure-auth=invalid')], valid_cookie):
+            pages = {}
+            for path in ('/', '/passkeys', '/sessions'):
+                cursor.execute.reset_mock()
                 cursor.fetchone.return_value = None
-                status, headers, body = await get('/', cookie)
-                assert status == 303
-                assert headers[b'location'] == b'/login'
-                assert headers[b'cache-control'] == b'no-store'
-                assert b'Max-Age=0' in headers[b'set-cookie']
-                assert b'Domain=example.test' in headers[b'set-cookie']
-                assert not body
-            cursor.execute.assert_awaited_once()
-            assert cursor.execute.await_args.args[1][0] == session_id.hash().hex()
+                for cookie in ([], [(b'cookie', b'__Secure-auth=invalid')], valid_cookie):
+                    status, headers, body = await get(path, cookie)
+                    assert status == 303
+                    assert headers[b'location'] == b'/login'
+                    assert headers[b'cache-control'] == b'no-store'
+                    assert b'Max-Age=0' in headers[b'set-cookie']
+                    assert b'Domain=example.test' in headers[b'set-cookie']
+                    assert not body
+                cursor.execute.assert_awaited_once()
+                assert cursor.execute.await_args.args[1][0] == session_id.hash().hex()
 
-            cursor.fetchone.return_value = (UUID(int=1).bytes, UUID(int=2).bytes, 1_800_000_000, 1_802_592_000)
-            status, headers, body = await get('/', valid_cookie)
-            assert status == 200
-            assert headers[b'content-type'].startswith(b'text/html')
-            assert headers[b'cache-control'] == b'no-store'
-            assert b"frame-ancestors 'none'" in headers[b'content-security-policy']
-            assert b'set-cookie' not in headers
-            assert '<h1 class="title">アカウント管理</h1>' in body.decode()
-            assert b'href="/static/accounts.css"' in body
-            assert b'src="/static/credentials.js"' in body
-            assert b'id="passkey-list"' in body
-            assert session_id.encode().encode() not in body
+                cursor.fetchone.return_value = (UUID(int=1).bytes, UUID(int=2).bytes, 1_800_000_000, 1_802_592_000)
+                status, headers, body = await get(path, valid_cookie)
+                assert status == 200
+                assert headers[b'content-type'].startswith(b'text/html')
+                assert headers[b'cache-control'] == b'no-store'
+                assert b"frame-ancestors 'none'" in headers[b'content-security-policy']
+                assert b'set-cookie' not in headers
+                assert b'href="/static/accounts.css"' in body
+                assert session_id.encode().encode() not in body
+                pages[path] = body.decode()
+
+            assert '<h1 class="title">アカウント管理</h1>' in pages['/']
+            assert '<a href="/passkeys">パスキー管理</a>' in pages['/']
+            assert '<a href="/sessions">セッション管理</a>' in pages['/']
+            assert '<script' not in pages['/']
+            assert '<form' not in pages['/']
+            assert 'src="/static/credentials.js"' in pages['/passkeys']
+            assert 'id="passkey-list"' in pages['/passkeys']
+            assert 'セッション管理機能は準備中です。' in pages['/sessions']
+            assert 'href="/">トップへ戻る</a>' in pages['/passkeys']
+            assert 'href="/">トップへ戻る</a>' in pages['/sessions']
 
     asyncio.run(exercise())
