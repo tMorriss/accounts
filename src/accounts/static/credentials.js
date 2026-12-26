@@ -8,7 +8,10 @@ const rowTemplate = document.querySelector('#passkey-row');
 const operationStatus = document.querySelector('#operation-status');
 const listStatus = document.querySelector('#list-status');
 const retryButton = document.querySelector('#retry-list');
+const deleteDialog = document.querySelector('#delete-dialog');
+const deleteDialogName = document.querySelector('#delete-dialog-name');
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+let pendingDeletion = null;
 
 function renderCredential(credential) {
   const row = rowTemplate.content.firstElementChild.cloneNode(true);
@@ -21,9 +24,13 @@ function renderCredential(credential) {
   const deleteButton = row.querySelector('button');
   deleteButton.setAttribute('aria-label', `${name}を削除`);
   deleteButton.addEventListener('click', () => {
-    if (window.confirm('このパスキーを削除しますか？')) {
-      void run(() => deleteCredential(credential.credential_id));
+    if (pendingDeletion !== null) {
+      return;
     }
+    pendingDeletion = credential.credential_id;
+    deleteDialogName.textContent = name;
+    deleteDialog.returnValue = '';
+    deleteDialog.showModal();
   });
   return row;
 }
@@ -126,6 +133,13 @@ async function run(operation) {
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   void run(addCredential);
+});
+deleteDialog.addEventListener('close', () => {
+  const id = pendingDeletion;
+  pendingDeletion = null;
+  if (id !== null && deleteDialog.returnValue === 'delete') {
+    void run(() => deleteCredential(id));
+  }
 });
 retryButton.addEventListener('click', () => void run(loadCredentials));
 void run(loadCredentials);
