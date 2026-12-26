@@ -168,3 +168,9 @@ COMMIT;
 ```
 
 DB接続先が変わった場合は `app.env` を更新する。アプリを起動し、管理CLIでユーザー一覧を確認する。バックアップ以降に追加・削除したパスキーを確認し、必要なら管理CLIで復旧する。
+
+## Jenkinsからのデプロイ
+
+JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env`、Nginx設定、証明書、Podman secretを使う。
+
+ジョブは同じコミットのFastAPIとNginxをビルドし、Nginxの構文を確認してからQuadletを更新する。起動とDB接続の確認に失敗した場合は以前のQuadlet定義に戻す。復旧用に旧イメージをホストに保持する。
