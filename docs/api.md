@@ -28,7 +28,7 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 
 両方のAPIで有効な `__Secure-auth` Cookieが必須。無効なセッションは401となる。削除には許可されたHTTPSの `Origin` も必要で、欠落・重複・不一致は403となる。
 
-- `GET /api/credentials` は200で現在のユーザーのパスキーを、登録日時とcredential IDの昇順でJSON配列として返す。各要素は `credential_id`、`display_name`、`created_at`、`last_used_at` を持つ。日時はUnix秒で、表示名や最終利用日時が未記録なら該当値は `null` となる。未登録なら空の配列を返す。
+- `GET /api/credentials` は200で現在のユーザーのパスキーを、登録日時とcredential IDの昇順でJSON配列として返す。各要素は `credential_id`、`display_name`、`created_at`、`last_used_at`、`aaguid` を持つ。AAGUIDは標準UUID文字列で、未記録の場合は `null` となる。日時はUnix秒で、表示名や最終利用日時が未記録なら該当値は `null` となる。未登録なら空の配列を返す。
 - `DELETE /api/credentials/{credential_id}` は一覧の `credential_id` をパスの1セグメントに渡す。IDはパディングなしの正規のBase64URLで、デコード後は1〜1024 bytesとする。URLでそのまま使用できる。
 - 削除成功は本文なしの204。形式が無効、対象が存在しない、または他ユーザーに属する場合は共通の404。自分の最後の1件なら409で、別のパスキーの登録と紛失時の管理CLIによる復旧を案内する。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
 

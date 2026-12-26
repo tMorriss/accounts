@@ -8,7 +8,9 @@ from fastapi.responses import FileResponse, HTMLResponse
 from accounts.web.dependencies import require_page_session
 
 MANAGEMENT_PAGE = Path(__file__).resolve().parents[2] / 'templates' / 'management.html'
-PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+PAGE_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; frame-ancestors 'none'"
+)
 
 
 router = APIRouter(

@@ -25,6 +25,7 @@ class CredentialItem(TypedDict):
     display_name: str | None
     created_at: int
     last_used_at: int | None
+    aaguid: str | None
 
 
 def _encode_id(value: bytes) -> str:
@@ -55,6 +56,7 @@ async def list_credentials(session: Annotated[Session, Depends(require_session)]
                 'display_name': credential.display_name,
                 'created_at': credential.created_at,
                 'last_used_at': credential.last_used_at,
+                'aaguid': None if credential.aaguid is None else str(credential.aaguid),
             }
             for credential in credentials
         ],

@@ -21,13 +21,16 @@ class MariaDBCredentialRepository:
         async with self._connection.cursor() as cursor:
             await cursor.execute(
                 """
-                SELECT `credential_id`, `display_name`, `created_at`, `last_used_at`
+                SELECT `credential_id`, `display_name`, `created_at`, `last_used_at`, `aaguid`
                 FROM `credential` WHERE `user_id` = UNHEX(%s)
                 ORDER BY `created_at`, `credential_id`
                 """,
                 (user_id.hex,),
             )
-            return [CredentialSummary(*row) for row in await cursor.fetchall()]
+            return [
+                CredentialSummary(credential_id, display_name, created_at, last_used_at, None if aaguid is None else UUID(bytes=aaguid))
+                for credential_id, display_name, created_at, last_used_at, aaguid in await cursor.fetchall()
+            ]
 
     async def lock(self, user_id: UUID) -> set[bytes]:
         async with self._connection.cursor() as cursor:

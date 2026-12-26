@@ -178,7 +178,9 @@ session認可は各requestでCookie IDをhash化し、SQLで期限内のsession�
 
 公開用CSSやJavaScriptは `src/accounts/static/` に置き、画面は同一originの `/static/` を参照する。開発・テストではFastAPIの `StaticFiles` で配信する。本番では計画PR 15でNginxによる直接配信を整備する。管理画面と利用者ごとのデータはFastAPIの認証済みルートから提供する。
 
-管理画面のCSPは同一originの外部JavaScript、CSS、API接続を許可し、インラインスクリプト、`eval`、他ページからの埋め込みを禁止する。後続のログイン・登録画面では、HTTPSのトップレベル文書で同一originの外部JavaScriptからWebAuthnを呼び出し、同一originのAPIへ `fetch()` する。
+管理画面のパスキー一覧は `GET /api/credentials` のAAGUIDを、同梱した [AAGUID一覧](https://github.com/passkeydeveloper/passkey-authenticator-aaguids/blob/22c5ac904d55fcc865192805042591748ba3a62c/aaguid.json) と照合し、認証器名とダーク背景用の `icon_dark` を表示する。
+
+管理画面のCSPは同一originの外部JavaScript、CSS、API接続、およびアイコン用の画像データURIを許可し、インラインスクリプト、`eval`、他ページからの埋め込みを禁止する。後続のログイン・登録画面では、HTTPSのトップレベル文書で同一originの外部JavaScriptからWebAuthnを呼び出し、同一originのAPIへ `fetch()` する。
 
 Dishka integrationの使い方と利用APIは[公式FastAPI integration資料](https://dishka.readthedocs.io/en/latest/integrations/fastapi.html)を参照する。導入時にFastAPI/Pythonとの互換バージョンを確認して固定する。
 
