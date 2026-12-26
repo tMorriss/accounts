@@ -10,9 +10,9 @@
 
 ## 本番の静的ファイル配信
 
-Nginxの設定と配布定義は計画PR 15で追加する。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
+[Nginxの設定例](../deploy/nginx/accounts.conf)を使う。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
 
-公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、対応するリクエストがFastAPIへ転送されないことを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
+公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、検証環境ではアプリを停止した状態でも同じファイルを取得できることを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
 
 ## ログイン・パスキー登録試行の制限と公開前確認
 
@@ -20,7 +20,7 @@ Nginxの設定と配布定義は計画PR 15で追加する。本番では画面�
 
 - アプリへの直接接続を遮断し、同じAPIに転送する経路にはクエリ文字列やパス表記にかかわらず同じ制限を適用する。
 - 検証環境では満杯の枠から始め、同じIPで4経路に要求を分けて6秒未満に計5回転送させる。補充で1トークンに達するまでは、同じIPからの次の要求が4経路すべてで[429](api.md#ログインパスキー登録試行の制限超過)になることを確認する。
-- 転送ヘッダーの変更や経路の切り替えで枠が増えず、別のIPからは転送できることを確認する。制限超過時はアプリへ転送されず、CookieとDBが変化しないこと、および最後の転送から6秒後には同じIPから再び転送できることを確認する。登録経路の確認には有効なsessionを使う。
+- 転送ヘッダーの変更や経路の切り替えで枠が増えず、別のIPからは転送できることを確認する。制限超過時はアプリへ転送されず、CookieとDBが変化しないこと、および枠を使い切ってから約6秒後に同じIPから再び転送できることを確認する。Nginxの `limit_req` は補充速度を整数で扱うため、検証では約6.1秒待つ。登録経路の確認には有効なsessionを使う。
 
 ## 環境変数
 
@@ -40,23 +40,99 @@ Nginxの設定と配布定義は計画PR 15で追加する。本番では画面�
 | `SESSION_ABSOLUTE_TTL_SECONDS` | いいえ | 初期値2592000秒（30日） |
 | `LOG_LEVEL` | いいえ | ログレベル |
 
-実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、Podman secret相当の仕組みが利用可能ならsecret mountを優先し、アプリの設定層で安全に読み込む方式を検討する。
+実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、配布定義ではPodman secretからコンテナ起動時に環境変数へ注入する。DBのrootパスワードはDBコンテナにだけ渡す。サービス用OSアカウントやPodmanへのアクセスは管理者に限定する。
 
 アプリケーションは`WEBAUTHN_RP_ID`、`WEBAUTHN_ORIGINS`、`COOKIE_DOMAIN`のhost名や相互の整合性を検証しない。運用者が公開hostに合う値を設定し、`WEBAUTHN_ORIGINS`にはカンマ区切りで許可するHTTPS originを列挙する。`COOKIE_DOMAIN`にはPublic Suffixではないregistrable domainを指定する。`COOKIE_DOMAIN`未設定時はhost-only cookieを使う。
 
 ## 初回セットアップ
 
-1. DNS、HTTPS、RP ID、originを確定する。公開ホスト名が変わると既存credentialを使えなくなる可能性がある。
-2. MariaDBを起動し、最小権限のアプリ用DBユーザーを作成する。
-3. デプロイ環境に環境変数とDB secretを注入する。
-4. 空のアプリ用databaseに[`database/initial_schema.sql`](../database/initial_schema.sql)を適用する。手順は次の節を参照する。
-5. 管理CLIで最初のuserを作成する。
-6. 管理CLIで通常sessionを発行する。session IDは一度だけ表示されるため、ブラウザーcookie managerで`__Secure-auth` Cookieとして安全に設定する（Secure、HttpOnly、SameSite=Lax、Path=/、Domainは`COOKIE_DOMAIN`と同じ設定）。
-7. 管理画面からcredentialを追加し、その後はパスキーでログインする。
+### ホストの準備
+
+systemdとcgroup v2を使うLinuxに、Quadletの `Notify=healthy` と `UserNS=keep-id` をサポートするPodman、Nginx、OpenSSL、ACLツールを用意する。rootless Podman専用の非特権OSアカウントを用意し、subuid/subgidを割り当てる。以下の例ではサービス用アカウントを `accounts-svc`、Nginxワーカーを `www-data` とする。
+
+ホスト管理者が次を実行する。
+
+```sh
+sudo loginctl enable-linger accounts-svc
+sudo install -d -m 0755 /var/lib/accounts
+sudo install -d -m 0700 -o accounts-svc /var/lib/accounts/run
+sudo setfacl -m u:www-data:--x /var/lib/accounts/run
+```
+
+Nginxはこのディレクトリの検索権限だけでUnixソケットに接続する。アプリはTCPポートを開かず、DBもホストにポートを割り当てない。ソケットへ接続できるNginxとサービス用アカウントが信頼境界になる。SELinux強制環境では、専用のソケットディレクトリと接続に必要なNginx側の許可をホストのポリシーに設定し、ワーカーから接続できることを確認する。
+
+### イメージ・設定・DB
+
+サービス用アカウントのログインセッションで、配布対象リリースのチェックアウトから実行する。
+
+```sh
+podman build -f Containerfile -t localhost/accounts:deployment .
+install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
+install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
+openssl rand -hex 32 | tr -d '\n' | podman secret create accounts-db-password -
+openssl rand -hex 32 | tr -d '\n' | podman secret create accounts-db-root-password -
+```
+
+権限0600の `~/.config/accounts/app.env` を作り、以下の公開設定を記入する。ホスト名と表示名は設置先に合わせる。RP IDは公開ホスト名だけ、originはHTTPSのschemeとホスト（標準外ならportも）を含め、末尾のスラッシュは付けない。親ドメインでCookieを共有する運用の場合にだけ `COOKIE_DOMAIN` を設定する。RP IDを変えると既存パスキーが利用できなくなる場合がある。
+
+```dotenv
+WEBAUTHN_RP_ID=accounts.example.invalid
+WEBAUTHN_RP_NAME=Accounts
+WEBAUTHN_ORIGINS=https://accounts.example.invalid
+LOG_LEVEL=INFO
+```
+
+次の関数はDBコンテナ内のローカルソケットを使う。パスワードはクライアントの環境変数から渡す。以降のDB操作は同じシェルで実行する。
+
+```sh
+db_admin() {
+    podman exec -i accounts-db sh -c '
+        export MYSQL_PWD="$MARIADB_ROOT_PASSWORD"
+        exec "$@" --protocol=socket --user=root
+    ' sh "$@"
+}
+
+systemctl --user daemon-reload
+systemctl --user start accounts-db.service
+db_admin mariadb --execute="SHOW TABLES FROM accounts"
+```
+
+一覧が空であることを確認してから、初期スキーマを一度だけ適用する。MariaDBの初回起動が作るアプリ用ユーザーの権限を、利用する4つの操作に絞る。適用途中で失敗した場合はアプリを起動せず、DBの状態を確認してから空のvolumeで初期化をやり直す。
+
+```sh
+db_admin mariadb accounts < database/initial_schema.sql
+db_admin mariadb <<'SQL'
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'accounts'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON accounts.* TO 'accounts'@'%';
+SELECT GRANTEE, PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES
+WHERE TABLE_SCHEMA = 'accounts';
+SHOW TABLES FROM accounts;
+SQL
+
+systemctl --user start accounts-app.service
+podman exec accounts-app accounts status
+```
+
+### HTTPS公開と最初のパスキー
+
+ホスト管理者がアプリイメージと同じリリースから公開ファイルを配置する。
+
+```sh
+release="$(git rev-parse HEAD)"
+sudo install -d -m 0755 "/srv/accounts/releases/$release/public/static"
+sudo install -m 0644 src/accounts/static/*.css src/accounts/static/*.js \
+    "/srv/accounts/releases/$release/public/static/"
+```
+
+[設定例](../deploy/nginx/accounts.conf)をNginxの `http` コンテキスト（例として `/etc/nginx/conf.d/accounts.conf`）に配置する。公開ホスト名、証明書・秘密鍵のパス、`RELEASE` を置き換える。DNSと有効なTLS証明書を用意し、`sudo nginx -t` が成功してからNginxを起動またはreloadする。このサービスの公開ポートはHTTPSとHTTPSへのリダイレクトに使うHTTPに限定する。
+
+Nginxをクライアントと直接接続する構成とし、継承される `real_ip` 設定で接続元を置き換えない。Nginxは `X-Forwarded-For` と `X-Forwarded-Proto` を接続情報から上書きする。Uvicornは接続可能なプロセスが制限されたUnixソケット上で転送ヘッダーを受け入れる。HSTSはHTTPSの応答に付ける。
+
+前述の[静的配信](#本番の静的ファイル配信)と[レート制限](#ログインパスキー登録試行の制限と公開前確認)を確認する。最初のユーザーは[管理CLI](#管理cli)で作る。発行した通常セッションを使い、管理画面でパスキーを登録する。
 
 ## DB初期スキーマ
 
-初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。Linux上で、`DATABASE_NAME`に設定したアプリ用databaseへsudo経由で接続する。
+手動で構築する開発用MariaDBでも初回だけ、空のdatabaseに`database/initial_schema.sql`を適用する。Linux上で、`DATABASE_NAME`に設定したアプリ用databaseへsudo経由で接続する。
 
 ```sh
 sudo mariadb "$DATABASE_NAME"
@@ -89,12 +165,12 @@ SOURCE database/initial_schema.sql;
 
 ## 管理CLI
 
-ホスト管理者だけが実行できる環境で、DB初期化と必須環境変数の注入を済ませる。リポジトリのルートで次を実行する。
+DB初期化と必須設定を済ませ、サービス用アカウントから次を実行する。開発環境では `podman exec accounts-app accounts` を `uv run --locked accounts` に置き換えられる。
 
 ```sh
-uv run --locked accounts status
-uv run --locked accounts create-user owner
-uv run --locked accounts status
+podman exec accounts-app accounts status
+podman exec accounts-app accounts create-user owner
+podman exec accounts-app accounts status
 ```
 
 `owner`は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。同名かどうかはDBの照合順序と一意制約で判定する。別の名前で繰り返し作成できる。`status`は全ユーザーのUUIDと名前を表示する。
@@ -102,8 +178,37 @@ uv run --locked accounts status
 初回登録または全credentialを失った際の復旧では、`USER_UUID`を`status`で確認した対象者のUUIDに置き換え、記録されない端末で次を実行する。
 
 ```sh
-uv run --locked accounts issue-session USER_UUID
+podman exec accounts-app accounts issue-session USER_UUID
 ```
 
-- 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行者（Unixでは実UID、それ以外ではユーザー名）、対象のユーザーID、操作名、発行Unix秒が含まれる。
-- ユーザーごとにブラウザープロファイルを分け、初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後に `/sessions` からログアウトしてパスキーでのログインを確認する。
+- 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行UID、対象のユーザーID、操作名、発行Unix秒が含まれる。コンテナ内の実行UIDは10001で共通のため、担当者の識別にはホスト側の管理者操作の監査記録を使う。
+- ユーザーごとにブラウザープロファイルを分け、公開HTTPSホストに `__Secure-auth` を設定する。属性は `Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/` とし、`COOKIE_DOMAIN` を設定している場合は同じDomainを指定する。そのセッションで管理画面でパスキーを追加する。登録後に `/sessions` からログアウトしてパスキーでのログインを確認する。
+
+## 再起動・更新・DB復旧
+
+- アプリだけの再起動は `systemctl --user restart accounts-app.service` を使う。DBの保守時はアプリを先に停止し、DBを起動してhealthyになってからアプリを起動する。起動に失敗した場合は `journalctl --user -u accounts-db -u accounts-app` を確認する。通常の再起動やコンテナの再作成では、永続volume `accounts-data` を引き続き使う。
+- リリース更新時はバックアップを取り、旧イメージと旧静的ファイルを保持する。新しいイメージと静的ファイルを同じリリースから用意し、メンテナンス時間にアプリを停止する。新イメージを `localhost/accounts:deployment` に設定し、Nginxの公開ディレクトリを切り替えて構文確認後にreloadする。アプリを起動して動作確認する。スキーマ変更を伴わないロールバックでは旧イメージと旧静的ファイルを対で戻す。
+- DBバックアップはサービス用アカウントの保護されたディレクトリに作成する。ダンプには認証関連データが含まれるので、暗号化された保管先へ移し、アクセスを制限する。
+
+```sh
+umask 077
+backup="$HOME/accounts-$(date -u +%Y%m%dT%H%M%SZ).sql"
+db_admin mariadb-dump --single-transaction accounts > "$backup"
+```
+
+終了コードを確認し、復元テストでダンプを検証する。復旧時はアプリを停止し、障害時のvolumeを保全する。DBと `accounts-data-volume.service` を停止し、インストール済みの `accounts-data.volume` の `VolumeName` を未使用の名前に変更して `systemctl --user daemon-reload` する。DBを起動し、空の `accounts` に検証済みのダンプを復元する。ダンプに業務テーブルのDDLが含まれるため、初期スキーマの適用は不要。復元後に権限を絞り、過去のセッションが復活しないようにセッションとchallengeを失効する。
+
+```sh
+db_admin mariadb accounts < "$backup"
+db_admin mariadb accounts <<'SQL'
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'accounts'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON accounts.* TO 'accounts'@'%';
+START TRANSACTION;
+DELETE FROM `challenge`;
+DELETE FROM `session`;
+COMMIT;
+SHOW TABLES;
+SQL
+```
+
+アプリを起動し、ユーザー一覧とパスキーでのログインを確認する。バックアップ以降に追加・削除したパスキーを確認し、必要なら管理CLIを使って復旧する。旧volumeは復旧を確認するまで保持する。

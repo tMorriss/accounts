@@ -1,0 +1,27 @@
+[Container]
+Image=docker.io/library/mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+ContainerName=accounts-db
+Network=accounts.network
+NetworkAlias=db
+Volume=accounts-data.volume:/var/lib/mysql:U
+Tmpfs=/run/mysqld:rw,nodev,nosuid,noexec,mode=0750,uid=999,gid=999
+User=mysql
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+Environment=MARIADB_DATABASE=accounts MARIADB_USER=accounts MARIADB_ROOT_HOST=localhost
+Secret=accounts-db-password,type=env,target=MARIADB_PASSWORD
+Secret=accounts-db-root-password,type=env,target=MARIADB_ROOT_PASSWORD
+Exec=--event-scheduler=OFF
+HealthCmd=healthcheck.sh --connect --innodb_initialized
+HealthInterval=5s
+HealthRetries=12
+HealthStartPeriod=30s
+StopTimeout=60
+Notify=healthy
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=180
+TimeoutStopSec=75

@@ -28,9 +28,13 @@ PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定�
 
 計画PR 12で `/login` からのパスキーログインを追加した。ログイン後のトップページ（`/`）から、パスキー一覧・追加・削除を行う `/passkeys` と、セッション管理の `/sessions` に移動できる。計画PR 13で[セッション一覧・失効・ログアウトAPI](docs/api.md#セッション一覧失効ログアウト)を追加した。計画PR 14で `/sessions` に有効なセッションの一覧、個別・全件失効、ログアウトの操作を追加した。
 
+## 本番デプロイ
+
+計画PR 15で、rootless PodmanのQuadlet、MariaDBの永続volume、Nginxの配信設定を追加した。初回起動、DB初期化、パスキー登録、復旧は[運用・デプロイ](docs/operations.md)を参照する。
+
 ## ローカル起動（開発用）
 
-開発時はFastAPIが `/static/` を配信する。本番でのNginxによる直接配信は計画PR 15で整備する。[運用・デプロイ](docs/operations.md#本番の静的ファイル配信)
+開発時はFastAPIが `/static/` を配信する。
 
 Python 3.15以上と、`pyproject.toml`の`required-version`を満たすuvを用意する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
 
