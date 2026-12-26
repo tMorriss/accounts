@@ -272,3 +272,7 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             assert 'href="/">トップへ戻る</a>' in pages['/sessions']
 
     asyncio.run(exercise())
+
+    queries = [call.args[0].strip() for call in cursor.execute.await_args_list]
+    assert [query.split()[0] for query in queries] == ['SELECT', 'SELECT', 'DELETE']
+    assert 'DELETE FROM `session` WHERE `expires_at` <= %s' in queries[-1]

@@ -85,7 +85,7 @@ SOURCE database/initial_schema.sql;
 
 ## 期限切れデータ処理
 
-- sessionとchallengeの期限切れrowは、それぞれ新しいsession発行時・新しいchallenge発行時にアプリケーションが削除する。別途のバッチやMariaDB Event Schedulerは使わない。
+- 期限切れsession rowは、新しいsessionの発行時と認証済みの `/sessions` 表示時に削除を登録する。期限切れchallenge rowは新しいchallengeの発行時に削除を登録する。別途のバッチやMariaDB Event Schedulerは使わない。
 
 ## 管理CLI
 

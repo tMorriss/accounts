@@ -59,7 +59,7 @@ credential IDはグローバル一意制約を置き、`user_id`にindexを置�
 
 session IDはPythonの`secrets.token_bytes(32)`等のCSPRNGで256 bit生成する。このように十分なランダム性を持つtokenなら、保存用digestに高速なSHA-256を使ってよく、パスワード向けの低速hashは不要。32 byteのSHA-256結果を`BINARY(32)`へ保存する。
 
-新しいsessionを発行するとき、sessionのinsertをcommitしてから、別のトランザクションで`expires_at <= now`のsession rowを削除する。session認可では毎回`expires_at > now`を検証し、掃除前の期限切れrowも受け入れない。別途の定期削除ジョブは設けない。
+新しいsessionを発行するとき、sessionのinsertをcommitしてから、別のトランザクションで`expires_at <= now`のsession rowを削除する。認証済みの `/sessions` 表示時も同じバックグラウンド削除を登録する。session認可では毎回`expires_at > now`を検証し、掃除前の期限切れrowも受け入れない。別途の定期削除ジョブは設けない。
 
 UA、UA-CH、IPはsession発行時のスナップショットとして保存する。通常のWebAuthn loginでは認証完了リクエストのヘッダーと接続元IPから取得する。CLI発行sessionはブラウザーリクエストに由来する情報がないため、3項目はNULLにする。UAとUA-CHはクライアントが偽装可能であり、認証・認可やセキュリティ判断には使わない。
 

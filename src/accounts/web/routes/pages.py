@@ -1,10 +1,10 @@
-from __future__ import annotations
-
 from pathlib import Path
 
+from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, HTMLResponse
 
+from accounts.application.services.sessions import SessionService
 from accounts.web.dependencies import require_page_session
 
 TEMPLATES = Path(__file__).resolve().parents[2] / 'templates'
@@ -35,7 +35,9 @@ async def passkeys_page() -> FileResponse:
 
 
 @management_router.get('/sessions', response_class=HTMLResponse)
-async def sessions_page() -> FileResponse:
+@inject
+async def sessions_page(sessions: FromDishka[SessionService]) -> FileResponse:
+    sessions.schedule_cleanup()
     return FileResponse(TEMPLATES / 'sessions.html', media_type='text/html; charset=utf-8', headers=PAGE_HEADERS)
 
 
