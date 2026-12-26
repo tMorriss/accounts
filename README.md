@@ -26,7 +26,7 @@
 
 PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolを追加し、PR 05でsessionの発行・認可・失効と、HTTPの共通認証・CSRF依存を追加した。実装計画のPR 05で[管理CLI](docs/operations.md#管理cli)、PR 06でchallengeの永続化と一回消費、PR 07でWebAuthn認証・登録のoptions生成とサーバー検証を追加した。PR 08でパスキーログインAPI、PR 09で[パスキー登録API](docs/api.md#パスキー登録)、PR 10でセッション認証付きの管理画面の骨格を追加した。計画PR 11で[パスキー一覧・削除API](docs/api.md#パスキー一覧削除)を追加した。
 
-計画PR 12で `/login` からのパスキーログインを追加した。ログイン後のトップページ（`/`）から、パスキー一覧・追加・削除を行う `/passkeys` と、セッション管理の `/sessions` に移動できる。セッションの一覧・失効とログアウトは計画PR 13・14で追加する。
+計画PR 12で `/login` からのパスキーログインを追加した。ログイン後のトップページ（`/`）から、パスキー一覧・追加・削除を行う `/passkeys` と、セッション管理の `/sessions` に移動できる。計画PR 13で[セッション一覧・失効・ログアウトAPI](docs/api.md#セッション一覧失効ログアウト)を追加した。画面からの操作は計画PR 14で追加する。
 
 ## ローカル起動（開発用）
 

@@ -32,6 +32,16 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 - `DELETE /api/credentials/{credential_id}` は一覧の `credential_id` をパスの1セグメントに渡す。IDはパディングなしの正規のBase64URLで、デコード後は1〜1024 bytesとする。URLでそのまま使用できる。
 - 削除成功は本文なしの204。形式が無効、対象が存在しない、または他ユーザーに属する場合は共通の404。自分の最後の1件なら409で、別のパスキーの登録と紛失時の管理CLIによる復旧を案内する。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
 
+## セッション一覧・失効・ログアウト
+
+4つのAPIすべてで有効な `__Secure-auth` Cookieが必須。認証できない場合は401でCookieを消去する。DELETEとPOSTには許可されたHTTPSの `Origin` も必要で、欠落・重複・不一致は403となる。
+
+- `GET /api/sessions` は200で、現在のユーザーの有効なセッションを `created_at` と `session_handle` の昇順でJSON配列として返す。日時はUnix秒で、各要素は `session_handle`、`created_at`、`expires_at`、`ip_address`、`user_agent`、`sec_ch_ua`、`sec_ch_ua_mobile`、`sec_ch_ua_platform`、`sec_ch_ua_full_version_list`、`sec_ch_ua_platform_version`、`sec_ch_ua_full_version` を持つ。IPアドレスはIPv4またはIPv6の文字列で、未取得のメタデータは `null` となる。Cookie値とそのハッシュは返さない。
+- `DELETE /api/sessions/{session_handle}` は一覧に含まれるUUID文字列を受け取り、現在のユーザーに属する行を失効する。ハンドルの形式が無効、対象行が存在しない、または他ユーザーに属する場合は共通の404となる。現在のセッションを指定した場合はCookieも消去する。
+- `DELETE /api/sessions` は現在のユーザーの全セッションを失効し、現在のCookieを消去する。
+- `POST /api/logout` は現在のセッションを失効し、Cookieを消去する。
+- 失効・ログアウトの成功は、DBの削除が確定してから本文なしの204を返す。Cookieは発行時と同じ属性で消去する。内部処理エラーは詳細を含まない500となる。
+
 ## ログイン・パスキー登録試行の制限超過
 
 ログインとパスキー登録の開始・完了APIは、送信元IPごとに[レート制限](architecture.md#ログインパスキー登録試行のレート制限)の枠を共有する。枠を使い切ると、プロキシが4経路すべてでHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証・登録失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。
@@ -54,8 +64,6 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 | `GET` | `/api/sessions` | 有効なセッション一覧（作成日時、期限、IP、User-Agent、各UA-CH項目を含む） | 必要 |
 | `DELETE` | `/api/sessions/{session_handle}` | 指定セッション失効 | 必要 |
 | `DELETE` | `/api/sessions` | 全セッション失効 | 必要 |
-
-`session_handle`は管理画面で行を指定するための識別子であり、Cookie session IDを返さない。全件失効後は現在のCookieも削除し、再認証を要求する。
 
 ## Cookie
 

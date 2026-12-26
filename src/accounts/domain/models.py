@@ -37,6 +37,14 @@ class SessionClientMetadata:
 
 
 @dataclass(frozen=True, slots=True)
+class SessionSummary:
+    session_handle: UUID
+    created_at: int
+    expires_at: int
+    metadata: SessionClientMetadata
+
+
+@dataclass(frozen=True, slots=True)
 class ChallengeBinding:
     ceremony_type: Literal['authentication', 'registration']
     user_id: UUID | None
