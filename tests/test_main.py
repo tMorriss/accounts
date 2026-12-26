@@ -215,7 +215,7 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             for template in ('management', 'login', 'passkeys', 'sessions'):
                 assert (await get(f'/static/{template}.html', []))[0] == 404
 
-            for script in ('login.js', 'credentials.js', 'api.js'):
+            for script in ('login.js', 'credentials.js', 'sessions.js', 'api.js'):
                 status, headers, _ = await get(f'/static/{script}', [])
                 assert status == 200
                 assert b'javascript' in headers[b'content-type']
@@ -264,7 +264,10 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             assert '<form' not in pages['/']
             assert 'src="/static/credentials.js"' in pages['/passkeys']
             assert 'id="passkey-list"' in pages['/passkeys']
-            assert 'セッション管理機能は準備中です。' in pages['/sessions']
+            assert 'src="/static/sessions.js"' in pages['/sessions']
+            assert 'id="session-list"' in pages['/sessions']
+            assert 'id="logout"' in pages['/sessions']
+            assert 'id="revoke-all"' in pages['/sessions']
             assert 'href="/">トップへ戻る</a>' in pages['/passkeys']
             assert 'href="/">トップへ戻る</a>' in pages['/sessions']
 

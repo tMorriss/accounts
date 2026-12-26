@@ -5,12 +5,63 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>セッション管理</title>
     <link rel="stylesheet" href="/static/accounts.css">
+    <script type="module" src="/static/sessions.js"></script>
   </head>
   <body>
     <main class="page">
       <a class="back-link" href="/">トップへ戻る</a>
       <h1 class="title">セッション管理</h1>
-      <p class="page-note">セッション管理機能は準備中です。</p>
+      <p>発行元IP、User-Agent、UA-CHは発行時の参考情報です。端末や利用者の本人確認には使えません。User-AgentとUA-CHはクライアントが偽装できます。</p>
+      <fieldset class="session-controls" id="session-controls" aria-label="セッション操作" disabled>
+        <div class="session-actions">
+          <button type="button" id="logout">ログアウト</button>
+          <button type="button" id="revoke-all">すべてのセッションを失効</button>
+        </div>
+        <p class="status" id="operation-status" role="status"></p>
+        <p class="status" id="list-status" role="status">セッションを読み込んでいます。</p>
+        <button id="retry-list" type="button" hidden>一覧を再読み込み</button>
+        <ul class="session-list" id="session-list" aria-label="有効なセッション"></ul>
+      </fieldset>
+      <template id="session-row">
+        <li>
+          <dl class="session-metadata">
+            <dt>発行日時（UTC）</dt>
+            <dd><time class="created-at"></time></dd>
+            <dt>絶対期限（UTC）</dt>
+            <dd><time class="expires-at"></time></dd>
+            <dt>発行元IP</dt>
+            <dd data-field="ip_address"></dd>
+            <dt>User-Agent</dt>
+            <dd data-field="user_agent"></dd>
+          </dl>
+          <details>
+            <summary>UA-CH</summary>
+            <dl class="session-metadata">
+              <dt>Sec-CH-UA</dt>
+              <dd data-field="sec_ch_ua"></dd>
+              <dt>Sec-CH-UA-Mobile</dt>
+              <dd data-field="sec_ch_ua_mobile"></dd>
+              <dt>Sec-CH-UA-Platform</dt>
+              <dd data-field="sec_ch_ua_platform"></dd>
+              <dt>Sec-CH-UA-Full-Version-List</dt>
+              <dd data-field="sec_ch_ua_full_version_list"></dd>
+              <dt>Sec-CH-UA-Platform-Version</dt>
+              <dd data-field="sec_ch_ua_platform_version"></dd>
+              <dt>Sec-CH-UA-Full-Version</dt>
+              <dd data-field="sec_ch_ua_full_version"></dd>
+            </dl>
+          </details>
+          <button type="button">このセッションを失効</button>
+        </li>
+      </template>
+      <dialog class="delete-dialog" id="revoke-dialog" aria-labelledby="revoke-title" aria-describedby="revoke-description">
+        <h2 id="revoke-title"></h2>
+        <p id="revoke-description"></p>
+        <form method="dialog">
+          <button type="submit" value="cancel" autofocus>キャンセル</button>
+          <button class="delete-dialog-confirm" type="submit" value="revoke">失効する</button>
+        </form>
+      </dialog>
     </main>
   </body>
 </html>

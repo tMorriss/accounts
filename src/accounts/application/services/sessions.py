@@ -41,7 +41,7 @@ class SessionService:
         self._cleanup_scheduler(self._cleanup_expired)
 
     async def _cleanup_expired(self) -> None:
-        """発行を確定した後、別トランザクションで期限切れsessionを掃除する。"""
+        """別トランザクションで期限切れsessionを掃除する。"""
         try:
             async with self._transaction() as repository:
                 await repository.delete_expired(int(time()))

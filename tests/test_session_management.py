@@ -1,7 +1,7 @@
 import asyncio
 import json
 from ipaddress import ip_address
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 from uuid import UUID
 
 import pytest
@@ -57,12 +57,15 @@ def endpoint(monkeypatch, request):
     return app, send_request, cursor, connection, request.param, session_id
 
 
-def test_list_sessions(endpoint):
+def test_list_sessions(endpoint, monkeypatch):
     app, request, cursor, _, _, session_id = endpoint
+    schedule_cleanup = Mock()
+    monkeypatch.setattr(sessions.SessionService, 'schedule_cleanup', schedule_cleanup)
 
     async def exercise():
         async with app.router.lifespan_context(app):
             assert (await request('GET', authenticated=False))[0] == 401
+            schedule_cleanup.assert_not_called()
             metadata = ('Agent', 'Brand', '?0', 'OS', 'Brand version', 'OS version', 'Legacy version')
             cursor.fetchall.return_value = [
                 (CURRENT_HANDLE.bytes, 90, 400, *metadata, ip_address('192.0.2.1').packed),
@@ -70,6 +73,7 @@ def test_list_sessions(endpoint):
                 (UUID(int=4).bytes, 92, 402, *(None,) * 8),
             ]
             status, headers, body = await request('GET')
+            schedule_cleanup.assert_called_once_with()
             assert status == 200
             assert headers[b'cache-control'] == b'no-store'
             assert b'set-cookie' not in headers
@@ -111,6 +115,7 @@ def test_list_sessions(endpoint):
             assert (await request('GET'))[::2] == (200, b'[]')
             cursor.fetchall.side_effect = RuntimeError('DB内部エラー')
             assert (await request('GET'))[::2] == (500, b'')
+            assert schedule_cleanup.call_count == 2
 
     asyncio.run(exercise())
 

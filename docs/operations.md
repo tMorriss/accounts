@@ -85,7 +85,7 @@ SOURCE database/initial_schema.sql;
 
 ## 期限切れデータ処理
 
-- sessionとchallengeの期限切れrowは、それぞれ新しいsession発行時・新しいchallenge発行時にアプリケーションが削除する。別途のバッチやMariaDB Event Schedulerは使わない。
+- 期限切れsession rowは、新しいsessionの発行時と`GET /api/sessions` の一覧取得に成功したときに削除を登録する。期限切れchallenge rowは新しいchallengeの発行時に削除を登録する。別途のバッチやMariaDB Event Schedulerは使わない。
 
 ## 管理CLI
 
@@ -106,4 +106,4 @@ uv run --locked accounts issue-session USER_UUID
 ```
 
 - 標準出力には30日間有効な通常のsession IDが一度だけ表示される。ファイルへのリダイレクト、端末の録画、ログ転送を避ける。標準エラーだけを監査用に収集する。発行時のJSONには実行者（Unixでは実UID、それ以外ではユーザー名）、対象のユーザーID、操作名、発行Unix秒が含まれる。
-- ユーザーごとにブラウザープロファイルを分け、初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後にログアウトしてパスキーでのログインを確認する。管理画面とログアウトが提供されるまでは、検証環境で[パスキー登録API](api.md#パスキー登録)を使って登録を確認できる。
+- ユーザーごとにブラウザープロファイルを分け、初回セットアップの手順6に従ってCookieを設定し、管理画面でパスキーを追加する。登録後に `/sessions` からログアウトしてパスキーでのログインを確認する。
