@@ -15,8 +15,6 @@ const dateFormat = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'UTC',
 });
 let pendingRevocation = null;
-let expirationTimer;
-let serverClockOffset = 0;
 
 function confirmRevocation(operation, title, description) {
   pendingRevocation = operation;
@@ -50,43 +48,15 @@ function renderSession(session) {
   return row;
 }
 
-function removeExpiredRows() {
-  clearTimeout(expirationTimer);
-  if (!list.childElementCount) {
-    return;
-  }
-
-  const now = Date.now() + serverClockOffset;
-  let nextExpiration = Infinity;
-  for (const row of [...list.children]) {
-    const expiresAt = Date.parse(row.querySelector('.expires-at').dateTime);
-    if (expiresAt <= now) {
-      row.remove();
-    } else {
-      nextExpiration = Math.min(nextExpiration, expiresAt);
-    }
-  }
-
-  if (list.childElementCount) {
-    expirationTimer = setTimeout(removeExpiredRows, Math.min(nextExpiration - now, 2_147_483_647));
-  } else {
-    listStatus.textContent = '有効なセッションはありません。';
-  }
-}
-
 async function loadSessions() {
-  clearTimeout(expirationTimer);
   list.replaceChildren();
   retryButton.hidden = true;
   listStatus.textContent = 'セッションを読み込んでいます。';
   try {
     const response = await apiRequest('/api/sessions');
-    const responseTime = Date.parse(response.headers.get('Date'));
-    serverClockOffset = Number.isNaN(responseTime) ? 0 : responseTime - Date.now();
     const sessions = await response.json();
     list.replaceChildren(...sessions.map(renderSession));
     listStatus.textContent = sessions.length ? '' : '有効なセッションはありません。';
-    removeExpiredRows();
   } catch (error) {
     if (error.status === 401) {
       throw error;
@@ -147,7 +117,6 @@ dialog.addEventListener('close', () => {
   }
 });
 retryButton.addEventListener('click', () => void run(loadSessions));
-document.addEventListener('visibilitychange', removeExpiredRows);
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) {
     void run(loadSessions);
