@@ -36,6 +36,14 @@
           </li>
         </template>
       </section>
+      <dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-name">
+        <h2 id="delete-dialog-title">このパスキーを削除しますか？</h2>
+        <p class="passkey-name" id="delete-dialog-name"></p>
+        <form method="dialog">
+          <button type="submit" value="cancel" autofocus>キャンセル</button>
+          <button class="delete-dialog-confirm" type="submit" value="delete">削除する</button>
+        </form>
+      </dialog>
     </main>
   </body>
 </html>
