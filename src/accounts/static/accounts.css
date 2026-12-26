@@ -202,6 +202,51 @@ input:focus-visible {
   margin-block-end: 0.5rem;
 }
 
-.page-note {
-  text-align: center;
+.session-controls {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.session-list {
+  list-style: none;
+  padding: 0;
+}
+
+.session-list li {
+  padding-block: 1rem;
+  border-block-start: 1px solid #3d3d3d;
+}
+
+.session-list details {
+  margin-block: 0.75rem;
+}
+
+.session-list summary {
+  cursor: pointer;
+}
+
+.session-metadata {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-metadata dd {
+  margin: 0;
+  color: #ccc;
+  unicode-bidi: isolate;
+}
+
+.session-list details dl {
+  margin-block-start: 0.5rem;
 }

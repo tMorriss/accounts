@@ -56,7 +56,7 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 | `POST` | `/api/logout` | 現在sessionの失効、Cookie消去 | 必要 |
 | `GET` | `/` | 認証後のトップページ。各管理画面へのリンクを表示 | 必要 |
 | `GET` | `/passkeys` | パスキー管理画面 | 必要 |
-| `GET` | `/sessions` | セッション管理画面。計画PR 14で操作を追加 | 必要 |
+| `GET` | `/sessions` | セッション管理画面（一覧、失効、ログアウト） | 必要 |
 | `GET` | `/api/credentials` | 自分のcredential一覧 | 必要 |
 | `POST` | `/api/credentials/options` | 期限切れchallengeを掃除し、追加credential用options発行 | 必要 |
 | `POST` | `/api/credentials/verify` | `challenge_id`と追加credential検証・登録。表示名は登録時に指定可能 | 必要 |
