@@ -13,7 +13,7 @@ fi
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 config_dir="$HOME/.config/accounts"
 unit_dir="$HOME/.config/containers/systemd"
-units=(accounts-app.container accounts-nginx.container accounts-socket.volume)
+units=(accounts-app.container accounts-nginx.container accounts.pod)
 services=(accounts-app.service accounts-nginx.service)
 app_image="localhost/accounts:$revision"
 nginx_image="localhost/accounts-nginx:$revision"
@@ -43,6 +43,7 @@ finish() {
     if (( result != 0 )) && [[ $changed == true ]]; then
         echo 'デプロイに失敗したため以前のQuadlet定義に戻します。' >&2
         systemctl --user stop "${services[@]}" || true
+        systemctl --user stop accounts-pod.service || true
         for unit in "${units[@]}"; do
             if [[ -f "$backup/$unit" ]]; then
                 cp "$backup/$unit" "$unit_dir/$unit" || return "$result"
@@ -61,11 +62,14 @@ finish() {
 trap finish EXIT
 
 changed=true
-install -m 0644 deploy/quadlet/accounts-socket.volume "$unit_dir/accounts-socket.volume"
+if [[ -f "$backup/accounts-nginx.container" ]]; then
+    systemctl --user stop "${services[@]}"
+fi
+install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/accounts.pod"
 sed "s|^Image=.*|Image=$app_image|" deploy/quadlet/accounts-app.container > "$unit_dir/accounts-app.container"
 sed "s|^Image=.*|Image=$nginx_image|" deploy/quadlet/accounts-nginx.container > "$unit_dir/accounts-nginx.container"
 systemctl --user daemon-reload
-systemctl --user restart "${services[@]}"
+systemctl --user start "${services[@]}"
 
 # 実際のDB接続と、Nginxサービスの起動を確認する。
 for ((attempt = 1; attempt <= 15; attempt++)); do

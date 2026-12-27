@@ -13,4 +13,4 @@ FROM python AS runtime
 COPY --from=build /opt/accounts/.venv /opt/accounts/.venv
 ENV PATH="/opt/accounts/.venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 10001:10001
-CMD ["uvicorn", "accounts.main:app", "--uds", "/run/accounts/app.sock", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+CMD ["uvicorn", "accounts.main:app", "--host", "127.0.0.1", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", "--no-access-log"]

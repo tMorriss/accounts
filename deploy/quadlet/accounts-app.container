@@ -2,13 +2,12 @@
 Image=localhost/accounts:deployment
 Pull=never
 ContainerName=accounts-app
-UserNS=nomap
+Pod=accounts.pod
 User=10001
 Group=10001
 DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true
-Volume=accounts-socket.volume:/run/accounts:U,z
 EnvironmentFile=%h/.config/accounts/app.env
 Secret=accounts-db-password,type=env,target=DATABASE_PASSWORD
 
