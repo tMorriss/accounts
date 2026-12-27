@@ -55,19 +55,44 @@ def test_list_credentials(endpoint):
     async def exercise():
         async with app.router.lifespan_context(app):
             assert (await request('GET', authenticated=False))[0] == 401
-            cursor.fetchall.return_value = [(CREDENTIAL_ID, '予備キー', 80, 99, UUID(int=7).bytes), (b'other', None, 90, None, None)]
+            known_aaguid = UUID('7c30bcef-f035-4e21-9175-5c985b4b239c')
+            cursor.fetchall.return_value = [
+                (CREDENTIAL_ID, '予備キー', 80, 99, known_aaguid.bytes),
+                (b'unknown', None, 85, None, UUID(int=7).bytes),
+                (b'other', None, 90, None, None),
+            ]
             status, headers, body = await request('GET')
             assert status == 200
             assert headers[b'cache-control'] == b'no-store'
-            assert json.loads(body) == [
+            items = json.loads(body)
+            assert items[0].pop('authenticator_icon_dark').startswith('data:image/svg+xml;base64,')
+            assert items == [
                 {
                     'credential_id': '-_8',
                     'display_name': '予備キー',
                     'created_at': 80,
                     'last_used_at': 99,
-                    'aaguid': '00000000-0000-0000-0000-000000000007',
+                    'aaguid': str(known_aaguid),
+                    'authenticator_name': 'TeamPass',
                 },
-                {'credential_id': 'b3RoZXI', 'display_name': None, 'created_at': 90, 'last_used_at': None, 'aaguid': None},
+                {
+                    'credential_id': 'dW5rbm93bg',
+                    'display_name': None,
+                    'created_at': 85,
+                    'last_used_at': None,
+                    'aaguid': str(UUID(int=7)),
+                    'authenticator_name': None,
+                    'authenticator_icon_dark': None,
+                },
+                {
+                    'credential_id': 'b3RoZXI',
+                    'display_name': None,
+                    'created_at': 90,
+                    'last_used_at': None,
+                    'aaguid': None,
+                    'authenticator_name': None,
+                    'authenticator_icon_dark': None,
+                },
             ]
             query, params = cursor.execute.await_args.args
             assert 'WHERE `user_id` = UNHEX(%s)' in query

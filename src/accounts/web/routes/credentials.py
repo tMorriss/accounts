@@ -1,4 +1,6 @@
 import base64
+import json
+from pathlib import Path
 from typing import Annotated, TypedDict
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -19,6 +21,10 @@ HEADERS = {'Cache-Control': 'no-store'}
 CREDENTIAL_NOT_FOUND = JSONResponse({'detail': 'パスキーが見つかりません。'}, status_code=404, headers=HEADERS)
 MAX_ENCODED_ID_LENGTH = (MAX_CREDENTIAL_ID_BYTES * 4 + 2) // 3
 
+AUTHENTICATORS: dict[str, dict[str, str]] = json.loads(
+    Path(__file__).resolve().parents[1].joinpath('aaguid.json').read_text(encoding='utf-8')
+)
+
 
 class CredentialItem(TypedDict):
     credential_id: str
@@ -26,6 +32,8 @@ class CredentialItem(TypedDict):
     created_at: int
     last_used_at: int | None
     aaguid: str | None
+    authenticator_name: str | None
+    authenticator_icon_dark: str | None
 
 
 def _encode_id(value: bytes) -> str:
@@ -49,19 +57,22 @@ async def list_credentials(session: Annotated[Session, Depends(require_session)]
         credentials = await service.list_owned(session.user_id)
     except Exception:
         return Response(status_code=500, headers=HEADERS)
-    return JSONResponse(
-        [
+    items: list[CredentialItem] = []
+    for credential in credentials:
+        aaguid = None if credential.aaguid is None else str(credential.aaguid)
+        authenticator = AUTHENTICATORS.get(aaguid or '', {})
+        items.append(
             {
                 'credential_id': _encode_id(credential.credential_id),
                 'display_name': credential.display_name,
                 'created_at': credential.created_at,
                 'last_used_at': credential.last_used_at,
-                'aaguid': None if credential.aaguid is None else str(credential.aaguid),
+                'aaguid': aaguid,
+                'authenticator_name': authenticator.get('name'),
+                'authenticator_icon_dark': authenticator.get('icon_dark'),
             }
-            for credential in credentials
-        ],
-        headers=HEADERS,
-    )
+        )
+    return JSONResponse(items, headers=HEADERS)
 
 
 @router.delete(

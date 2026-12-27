@@ -213,6 +213,7 @@ def test_management_page_and_static_files(monkeypatch: pytest.MonkeyPatch, main_
             assert headers[b'content-type'].startswith(b'text/css')
             assert b'.page' in css
             assert (await get('/static/management.html', []))[0] == 404
+            assert (await get('/static/aaguid.json', []))[0] == 404
 
             for cookie in ([], [(b'cookie', b'__Secure-auth=invalid')], valid_cookie):
                 cursor.fetchone.return_value = None
