@@ -65,6 +65,9 @@ changed=true
 if [[ -f "$backup/accounts-nginx.container" ]]; then
     systemctl --user stop "${services[@]}"
 fi
+if [[ -f "$backup/accounts.pod" ]]; then
+    systemctl --user stop accounts-pod.service
+fi
 install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/accounts.pod"
 sed "s|^Image=.*|Image=$app_image|" deploy/quadlet/accounts-app.container > "$unit_dir/accounts-app.container"
 sed "s|^Image=.*|Image=$nginx_image|" deploy/quadlet/accounts-nginx.container > "$unit_dir/accounts-nginx.container"
