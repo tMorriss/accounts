@@ -10,7 +10,7 @@
 
 ## 本番の静的ファイル配信
 
-[Nginxの設定例](../deploy/nginx/accounts.conf)を使う。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
+[Nginxの設定例](../deploy/nginx/nginx.conf)を使う。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
 
 公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、検証環境ではアプリを停止した状態でも同じファイルを取得できることを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
 
@@ -71,7 +71,7 @@ podman build -f Containerfile -t localhost/accounts:deployment .
 podman build -f deploy/nginx/Containerfile -t localhost/accounts-nginx:deployment .
 install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
 install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
-install -m 0600 deploy/nginx/accounts.conf "$HOME/.config/accounts/nginx.conf"
+install -m 0600 deploy/nginx/nginx.conf "$HOME/.config/accounts/nginx.conf"
 ```
 
 DB管理者から受け取ったアプリ用パスワードを、秘密管理ツールから末尾改行なしで `podman secret create accounts-db-password -` の標準入力に渡す。権限0600の `~/.config/accounts/app.env` に次の公開設定を記入する。
@@ -88,6 +88,8 @@ LOG_LEVEL=INFO
 ```
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
+
+旧構成のサイト設定だけをホストの `nginx.conf` に配置済みの場合は、デプロイ前に新しい設定例へ置き換え、公開ホスト名を反映する。
 
 コンテナ用の `nginx.conf` にある公開ホスト名を置き換える。TLS証明書とHSTSはホスト側プロキシで管理する。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
 

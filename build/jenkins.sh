@@ -33,7 +33,7 @@ podman build -f Containerfile -t "$app_image" .
 podman build -f deploy/nginx/Containerfile -t "$nginx_image" .
 podman run --rm --network none --userns keep-id:uid=10001,gid=10001 \
     --cap-drop ALL --read-only \
-    -v "$config_dir/nginx.conf:/etc/nginx/conf.d/default.conf:ro,z" "$nginx_image" -t
+    -v "$config_dir/nginx.conf:/etc/nginx/nginx.conf:ro,z" "$nginx_image" -t
 
 backup=$(mktemp -d "$unit_dir/.accounts-rollback.XXXXXX")
 for unit in "${units[@]}"; do

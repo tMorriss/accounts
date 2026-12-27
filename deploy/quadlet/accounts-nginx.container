@@ -15,7 +15,7 @@ DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true
 Volume=/var/lib/accounts/run:/run/accounts:ro,z
-Volume=%h/.config/accounts/nginx.conf:/etc/nginx/conf.d/default.conf:ro,z
+Volume=%h/.config/accounts/nginx.conf:/etc/nginx/nginx.conf:ro,z
 
 [Service]
 Restart=on-failure
