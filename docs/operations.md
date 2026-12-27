@@ -89,14 +89,14 @@ LOG_LEVEL=INFO
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
 
-旧構成のサイト設定だけをホストの `nginx.conf` に配置済みの場合は、デプロイ前に新しい設定例へ置き換え、公開ホスト名を反映する。
+旧構成のサイト設定だけをホストの `nginx.conf` に配置済みの場合は、デプロイ前に新しい設定例へ置き換える。
 
-コンテナ用の `nginx.conf` にある公開ホスト名を置き換える。TLS証明書とHSTSはホスト側プロキシで管理する。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
+公開ホスト名の振り分けと検証はホスト側プロキシのVirtualHostで行う。TLS証明書とHSTSもホスト側で管理する。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
 
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:8084;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
