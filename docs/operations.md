@@ -2,7 +2,7 @@
 
 ## 公開構成
 
-- インターネット公開のため、NginxでTLSを終端し、HTTPアクセスをHTTPSへ転送する。画面とAPIはFastAPIへ転送する。
+- インターネット公開のため、ホスト側プロキシでTLSを終端し、公開HTTPをHTTPSへリダイレクトする。Nginxコンテナから画面とAPIをFastAPIへ転送する。
 - WebAuthn RP IDは公開ホスト名、originはそのHTTPS originと一致させる。DNS、TLS証明書、originは事前に用意する。
 - PodmanではNginxとアプリケーションを実行する。アプリは管理外のMariaDBへプライベートネットワークで接続する。
 - 初期運用はアプリ1レプリカ。コンテナは非root実行、不要なLinux capability削除、read-only root filesystem等を可能な範囲で適用する。
@@ -48,7 +48,7 @@
 
 ### ホストの準備
 
-systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanとpastaを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
+systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanとslirp4netnsを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
 
 ```sh
 sudo loginctl enable-linger accounts-svc
@@ -56,7 +56,7 @@ sudo install -d -m 0755 /var/lib/accounts
 sudo install -d -m 0700 -o accounts-svc /var/lib/accounts/run
 ```
 
-2つのコンテナだけが同じサービス用UIDでソケットディレクトリを共有する。アプリはTCPポートを公開しない。Nginxの公開にはpastaを使い、接続元IPを保持する。既定の定義はホストの80/443を使うため、ホスト管理者はrootlessプロセスがこれらのポートを使用できる設定か確認する（`net.ipv4.ip_unprivileged_port_start` が80以下）。その設定を採用しない場合は、管理者が接続元IPを保持するポート転送を用意し、Quadletのホスト側ポートを割り当て先に合わせる。
+2つのコンテナだけが同じサービス用UIDでソケットディレクトリを共有する。アプリはTCPポートを公開しない。ホストの `127.0.0.1:8084` をNginxコンテナのHTTPポート `8080` に転送する。ホスト側プロキシは同じホストから接続する。
 
 ### 外部MariaDBの準備
 
@@ -69,7 +69,7 @@ DB管理者が、空の専用データベースとアプリ専用ユーザーを
 ```sh
 podman build -f Containerfile -t localhost/accounts:deployment .
 podman build -f deploy/nginx/Containerfile -t localhost/accounts-nginx:deployment .
-install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts/tls"
+install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
 install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
 install -m 0600 deploy/nginx/accounts.conf "$HOME/.config/accounts/nginx.conf"
 ```
@@ -89,7 +89,17 @@ LOG_LEVEL=INFO
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
 
-`nginx.conf` にある公開ホスト名を置き換え、`tls/` に `fullchain.pem` と `privkey.pem` を配置する。秘密鍵はサービス用アカウントが読める権限0600にする。Nginxは接続情報から `X-Forwarded-For` と `X-Forwarded-Proto` を上書きし、Uvicornは専用Unixソケット経由でそれらを受け入れる。
+コンテナ用の `nginx.conf` にある公開ホスト名を置き換える。TLS証明書とHSTSはホスト側プロキシで管理する。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8084;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+ホスト側プロキシはクライアントが送った `X-Forwarded-For` を上書きする。コンテナはrootlesskitの転送元 `10.0.2.100` からのみそのヘッダーを採用し、取得したIPをレート制限とFastAPIへの転送に使う。公開側のschemeはHTTPSとしてFastAPIに渡す。ホストの8084番には同じホストのプロセスが接続できるため、ホスト上のプロセスも信頼境界に含める。
 
 ```sh
 systemctl --user daemon-reload
@@ -171,6 +181,6 @@ DB接続先が変わった場合は `app.env` を更新する。アプリを起�
 
 ## Jenkinsからのデプロイ
 
-JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env`、Nginx設定、証明書、Podman secretを使う。
+JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env`、Nginx設定、Podman secretを使う。
 
 ジョブは同じコミットのFastAPIとNginxをビルドし、Nginxの構文を確認してからQuadletを更新する。起動とDB接続の確認に失敗した場合は以前のQuadlet定義に戻す。復旧用に旧イメージをホストに保持する。
