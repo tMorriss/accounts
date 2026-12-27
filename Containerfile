@@ -1,5 +1,5 @@
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
-FROM docker.io/library/python:3.15.3-slim-bookworm AS python
+FROM docker.io/library/python:3.15.3-slim AS python
 
 FROM python AS build
 COPY --from=uv /uv /usr/local/bin/uv
