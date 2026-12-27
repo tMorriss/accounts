@@ -8,14 +8,13 @@ Pull=never
 ContainerName=accounts-nginx
 Network=pasta:--host-lo-to-ns-lo
 PublishPort=127.0.0.1:8084:8080
-UserNS=keep-id:uid=10001,gid=10001
+UserNS=nomap
 User=10001
 Group=10001
 DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true
-Volume=/var/lib/accounts/run:/run/accounts:ro,z
-Volume=%h/.config/accounts/nginx.conf:/etc/nginx/nginx.conf:ro,z
+Volume=accounts-socket.volume:/run/accounts:ro,z
 
 [Service]
 Restart=on-failure

@@ -52,11 +52,9 @@ systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanと `--host-lo-to-ns-l
 
 ```sh
 sudo loginctl enable-linger accounts-svc
-sudo install -d -m 0755 /var/lib/accounts
-sudo install -d -m 0700 -o accounts-svc /var/lib/accounts/run
 ```
 
-2つのコンテナだけが同じサービス用UIDでソケットディレクトリを共有する。アプリはTCPポートを公開しない。ホストの `127.0.0.1:8084` をNginxコンテナのHTTPポート `8080` に転送する。ホスト側プロキシは同じホストから接続する。
+両コンテナは `UserNS=nomap` でサービス用OSアカウントのUID/GIDを名前空間から外す。コンテナ内のUID/GID 10001にはホストのsubuid/subgidが割り当てられる。Podmanの名前付きボリューム `accounts-socket` をUnixソケット用に共有し、FastAPIに書き込み、Nginxに読み取り専用でマウントする。Nginxの設定はイメージに含める。アプリはTCPポートを公開しない。ホストの `127.0.0.1:8084` をNginxコンテナのHTTPポート `8080` に転送する。ホスト側プロキシは同じホストから接続する。
 
 ### 外部MariaDBの準備
 
@@ -71,7 +69,6 @@ podman build -f Containerfile -t localhost/accounts:deployment .
 podman build -f deploy/nginx/Containerfile -t localhost/accounts-nginx:deployment .
 install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
 install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
-install -m 0600 deploy/nginx/nginx.conf "$HOME/.config/accounts/nginx.conf"
 ```
 
 DB管理者から受け取ったアプリ用パスワードを、秘密管理ツールから末尾改行なしで `podman secret create accounts-db-password -` の標準入力に渡す。権限0600の `~/.config/accounts/app.env` に次の公開設定を記入する。
@@ -88,8 +85,6 @@ LOG_LEVEL=INFO
 ```
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
-
-旧構成のサイト設定だけをホストの `nginx.conf` に配置済みの場合は、デプロイ前に新しい設定例へ置き換える。
 
 公開ホスト名の振り分けと検証はホスト側プロキシのVirtualHostで行う。TLS証明書とHSTSもホスト側で管理する。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
 
@@ -183,6 +178,6 @@ DB接続先が変わった場合は `app.env` を更新する。アプリを起�
 
 ## Jenkinsからのデプロイ
 
-JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env`、Nginx設定、Podman secretを使う。
+JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env` とPodman secretを使う。
 
 ジョブは同じコミットのFastAPIとNginxをビルドし、Nginxの構文を確認してからQuadletを更新する。起動とDB接続の確認に失敗した場合は以前のQuadlet定義に戻す。復旧用に旧イメージをホストに保持する。

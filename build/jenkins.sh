@@ -13,17 +13,15 @@ fi
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 config_dir="$HOME/.config/accounts"
 unit_dir="$HOME/.config/containers/systemd"
-units=(accounts-app.container accounts-nginx.container)
+units=(accounts-app.container accounts-nginx.container accounts-socket.volume)
 services=(accounts-app.service accounts-nginx.service)
 app_image="localhost/accounts:$revision"
 nginx_image="localhost/accounts-nginx:$revision"
 
-for file in app.env nginx.conf; do
-    if [[ ! -r "$config_dir/$file" ]]; then
-        echo "設定ファイルを読み取れません: $file" >&2
-        exit 1
-    fi
-done
+if [[ ! -r "$config_dir/app.env" ]]; then
+    echo '設定ファイルを読み取れません: app.env' >&2
+    exit 1
+fi
 podman secret exists accounts-db-password
 mkdir -p "$unit_dir"
 exec 9>"$unit_dir/.accounts-deploy.lock"
@@ -31,9 +29,7 @@ flock 9
 
 podman build -f Containerfile -t "$app_image" .
 podman build -f deploy/nginx/Containerfile -t "$nginx_image" .
-podman run --rm --network none --userns keep-id:uid=10001,gid=10001 \
-    --cap-drop ALL --read-only \
-    -v "$config_dir/nginx.conf:/etc/nginx/nginx.conf:ro,z" "$nginx_image" -t
+podman run --rm --network none --userns nomap --cap-drop ALL --read-only "$nginx_image" -t
 
 backup=$(mktemp -d "$unit_dir/.accounts-rollback.XXXXXX")
 for unit in "${units[@]}"; do
@@ -65,6 +61,7 @@ finish() {
 trap finish EXIT
 
 changed=true
+install -m 0644 deploy/quadlet/accounts-socket.volume "$unit_dir/accounts-socket.volume"
 sed "s|^Image=.*|Image=$app_image|" deploy/quadlet/accounts-app.container > "$unit_dir/accounts-app.container"
 sed "s|^Image=.*|Image=$nginx_image|" deploy/quadlet/accounts-nginx.container > "$unit_dir/accounts-nginx.container"
 systemctl --user daemon-reload
