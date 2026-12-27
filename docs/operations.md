@@ -48,7 +48,7 @@
 
 ### ホストの準備
 
-systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanとslirp4netnsを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
+systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanと `--host-lo-to-ns-lo` 対応のpastaを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
 
 ```sh
 sudo loginctl enable-linger accounts-svc
@@ -99,7 +99,7 @@ location / {
 }
 ```
 
-ホスト側プロキシはクライアントが送った `X-Forwarded-For` を上書きする。コンテナはrootlesskitの転送元 `10.0.2.100` からのみそのヘッダーを採用し、取得したIPをレート制限とFastAPIへの転送に使う。公開側のschemeはHTTPSとしてFastAPIに渡す。ホストの8084番には同じホストのプロセスが接続できるため、ホスト上のプロセスも信頼境界に含める。
+ホスト側プロキシはクライアントが送った `X-Forwarded-For` を上書きする。コンテナはpastaでループバックへ転送された接続（`127.0.0.1`）からのみそのヘッダーを採用し、取得したIPをレート制限とFastAPIへの転送に使う。公開側のschemeはHTTPSとしてFastAPIに渡す。ホストの8084番には同じホストのプロセスが接続できるため、ホスト上のプロセスも信頼境界に含める。
 
 ```sh
 systemctl --user daemon-reload

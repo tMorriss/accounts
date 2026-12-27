@@ -6,7 +6,7 @@ After=accounts-app.service
 Image=localhost/accounts-nginx:deployment
 Pull=never
 ContainerName=accounts-nginx
-Network=slirp4netns:port_handler=rootlesskit
+Network=pasta:--host-lo-to-ns-lo
 PublishPort=127.0.0.1:8084:8080
 UserNS=keep-id:uid=10001,gid=10001
 User=10001
