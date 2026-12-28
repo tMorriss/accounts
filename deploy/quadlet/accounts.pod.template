@@ -1,0 +1,13 @@
+[Unit]
+Description=Accounts Pod
+After=network-online.target
+Wants=accounts-app.service accounts-nginx.service
+
+[Pod]
+PodName=accounts
+UserNS=nomap
+Network=pasta:--host-lo-to-ns-lo
+PublishPort=127.0.0.1:8084:8080
+
+[Install]
+WantedBy=default.target
