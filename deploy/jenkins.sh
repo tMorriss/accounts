@@ -15,8 +15,9 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 unit_dir="$HOME/.config/containers/systemd"
 config_dir="$HOME/.config/accounts"
 services=(accounts-app.service accounts-nginx.service)
-app_image="localhost/accounts:$revision"
-nginx_image="localhost/accounts-nginx:$revision"
+BUILD_TAG="$(date -u +%Y%m%d%H%M%S%N)-$revision"
+app_image="localhost/accounts:$BUILD_TAG"
+nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 
 settings=(
     DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USER
@@ -45,8 +46,8 @@ mkdir -p "$unit_dir"
 exec 9>"$unit_dir/.accounts-deploy.lock"
 flock 9
 
-podman build -f Containerfile -t "$app_image" .
-podman build -f deploy/nginx/Containerfile -t "$nginx_image" .
+podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f Containerfile -t "$app_image" .
+podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f deploy/nginx/Containerfile -t "$nginx_image" .
 podman run --rm --network none --userns nomap --cap-drop ALL --read-only "$nginx_image" -t
 
 install -d -m 0700 "$config_dir"
@@ -75,7 +76,7 @@ systemctl --user start "${services[@]}"
 for ((attempt = 1; attempt <= 15; attempt++)); do
     if systemctl --user is-active --quiet accounts-nginx.service &&
         podman exec accounts-app accounts status >/dev/null 2>&1; then
-        echo "デプロイ完了: $revision"
+        echo "デプロイ完了: $BUILD_TAG"
         exit 0
     fi
     sleep 2

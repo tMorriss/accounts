@@ -7,6 +7,8 @@ ENV UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1
 WORKDIR /opt/accounts
 COPY pyproject.toml uv.lock README.md ./
 COPY src/ src/
+ARG BUILD_TAG=local
+RUN sed -i "s|/static/|/static/${BUILD_TAG}/|g" src/accounts/templates/*.html
 RUN uv sync --locked --no-default-groups --no-editable
 
 FROM python AS runtime
