@@ -68,10 +68,15 @@ DB管理者が、空の専用データベースとアプリ専用ユーザーを
 
 ```sh
 BUILD_TAG="$(date +%Y%m%d%H%M%S%N)-$(git rev-parse HEAD)"
-podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f Containerfile -t localhost/accounts:deployment .
-podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f deploy/nginx/Containerfile -t localhost/accounts-nginx:deployment .
+podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f Containerfile -t "localhost/accounts:$BUILD_TAG" .
+podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f deploy/nginx/Containerfile -t "localhost/accounts-nginx:$BUILD_TAG" .
 install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
-install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
+unit_dir="$HOME/.config/containers/systemd"
+install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/"
+for template in deploy/quadlet/*.container.template; do
+    unit=${template##*/}
+    sed "s|@BUILD_TAG@|$BUILD_TAG|g" "$template" > "$unit_dir/${unit%.template}"
+done
 ```
 
 Jenkinsからデプロイする場合は、[フリースタイル・プロジェクトの設定](#jenkinsからのデプロイ)に従う。手動起動の場合は、`DATABASE_PASSWORD` 以外の設定を `~/.config/accounts/app.env` に `名前=値` 形式で記入し、権限を0600にする。DBパスワードは秘密管理ツールから末尾改行なしで `podman secret create --replace accounts-database-password -` の標準入力に渡す。

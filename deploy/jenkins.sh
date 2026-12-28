@@ -71,8 +71,10 @@ if [[ -f "$unit_dir/accounts.pod" ]]; then
     systemctl --user stop accounts-pod.service
 fi
 install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/accounts.pod"
-sed "s|^Image=.*|Image=$app_image|" deploy/quadlet/accounts-app.container > "$unit_dir/accounts-app.container"
-sed "s|^Image=.*|Image=$nginx_image|" deploy/quadlet/accounts-nginx.container > "$unit_dir/accounts-nginx.container"
+for template in deploy/quadlet/*.container.template; do
+    unit=${template##*/}
+    sed "s|@BUILD_TAG@|$BUILD_TAG|g" "$template" > "$unit_dir/${unit%.template}"
+done
 systemctl --user daemon-reload
 systemctl --user start "${services[@]}"
 
