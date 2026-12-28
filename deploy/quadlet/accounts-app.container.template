@@ -1,0 +1,16 @@
+[Container]
+Image=localhost/accounts:${BUILD_TAG}
+Pull=never
+ContainerName=accounts-app
+Pod=accounts.pod
+User=10001
+Group=10001
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+EnvironmentFile=%h/.config/containers/systemd/accounts/app.env
+Secret=accounts-database-password,type=env,target=DATABASE_PASSWORD
+
+[Service]
+Restart=on-failure
+RestartSec=5s

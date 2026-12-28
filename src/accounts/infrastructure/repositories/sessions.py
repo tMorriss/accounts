@@ -7,7 +7,7 @@ from uuid import UUID
 from asyncmy.connection import Connection
 
 from accounts.application.ports import SessionRepository
-from accounts.domain.models import Session, SessionClientMetadata
+from accounts.domain.models import Session, SessionClientMetadata, SessionSummary
 from accounts.infrastructure.database import Database
 
 
@@ -61,6 +61,25 @@ class MariaDBSessionRepository(SessionRepository):
             return None
         session_handle, user_id, created_at, expires_at = row
         return Session(UUID(bytes=session_handle), UUID(bytes=user_id), session_id_hash, created_at, expires_at)
+
+    async def list_active(self, user_id: UUID, now: int) -> list[SessionSummary]:
+        async with self._connection.cursor() as cursor:
+            await cursor.execute(
+                """
+                SELECT `session_handle`, `created_at`, `expires_at`, `user_agent`, `sec_ch_ua`, `sec_ch_ua_mobile`,
+                       `sec_ch_ua_platform`, `sec_ch_ua_full_version_list`, `sec_ch_ua_platform_version`,
+                       `sec_ch_ua_full_version`, `ip_address`
+                FROM `session`
+                WHERE `user_id` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s
+                ORDER BY `created_at`, `session_handle`
+                """,
+                (user_id.hex, now, now),
+            )
+            rows = await cursor.fetchall()
+        return [
+            SessionSummary(UUID(bytes=handle), created_at, expires_at, SessionClientMetadata(*metadata))
+            for handle, created_at, expires_at, *metadata in rows
+        ]
 
     async def delete(self, user_id: UUID, session_handle: UUID) -> bool:
         async with self._connection.cursor() as cursor:

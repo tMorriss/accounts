@@ -1,0 +1,17 @@
+[Unit]
+After=accounts-app.service
+
+[Container]
+Image=localhost/accounts-nginx:${BUILD_TAG}
+Pull=never
+ContainerName=accounts-nginx
+Pod=accounts.pod
+User=10001
+Group=10001
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+
+[Service]
+Restart=on-failure
+RestartSec=5s

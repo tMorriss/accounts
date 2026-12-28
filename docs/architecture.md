@@ -3,12 +3,13 @@
 ## 構成
 
 ```text
-ブラウザー -- HTTPS --> Nginx（TLS終端）
+ブラウザー -- HTTPS --> ホスト側プロキシ（TLS終端）
+                         └─ HTTP 127.0.0.1:8084 → Nginx（コンテナ内8080）
                          ├─ /static/  → 公開用静的ファイルを直接配信
                          └─ 画面・API → FastAPI -- async DB接続 --> MariaDB
 ```
 
-本番ではPodman上でアプリケーションとMariaDBを運用する。NginxがTLSを終端し、画面・APIを内部HTTPでFastAPIへ転送する。CSSやJavaScriptなどの公開用静的ファイルは、画面と同じHTTPS originの `/static/` からNginxが直接配信する。管理画面のHTMLと認証が必要なAPIはFastAPIでセッションを検証してから応答する。アプリコンテナやDBポートをインターネットへ直接公開しない。リバースプロキシ配下では信頼するproxy headerを限定し、クライアントが偽装した転送ヘッダーを無条件に採用しない。
+本番ではPodman上でアプリケーションとNginxを運用する。MariaDBは配布構成の外で管理し、プライベート経路で接続する。ホスト側プロキシがTLSを終端する。Nginxは画面・APIをPod内のループバック（`127.0.0.1:8000`）経由でFastAPIへ転送する。CSSやJavaScriptなどの公開用静的ファイルは、画面と同じHTTPS originの `/static/` からNginxが直接配信する。管理画面のHTMLと認証が必要なAPIはFastAPIでセッションを検証してから応答する。アプリコンテナやDBポートをインターネットへ直接公開しない。リバースプロキシ配下では信頼するproxy headerを限定し、クライアントが偽装した転送ヘッダーを無条件に採用しない。
 
 FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセスはasync対応のデータアクセス層で実装する。WebAuthn検証を担うライブラリは、challenge検証、origin/RP ID検証、discoverable credential、同期/非同期性を確認して実装開始時に選定・バージョン固定する。
 
@@ -30,11 +31,11 @@ FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセス�
 
 ## ログイン・パスキー登録試行のレート制限
 
-TLS終端のリバースプロキシで、アプリへ転送する前に送信元IPごとに制限する。個人利用でのパスキー選択のやり直しを許容しつつ、challenge発行と署名検証の連続実行を抑えるため、初期値は次のとおりとする。
+Nginxコンテナで、アプリへ転送する前に送信元IPごとに制限する。個人利用でのパスキー選択のやり直しを許容しつつ、challenge発行と署名検証の連続実行を抑えるため、初期値は次のとおりとする。
 
 - 対象はログインの `POST /api/authentication/options` と `POST /api/authentication/verify`、およびパスキー登録の `POST /api/credentials/options` と `POST /api/credentials/verify`。送信元IPごとに1つの枠を設け、4経路で共有する。初回登録や復旧時も同じ枠を使う。
 - 枠は容量5のトークンバケットとし、初期状態は満杯、毎秒1/6トークンの速度で連続的に補充する（4経路合計で毎分10リクエスト）。成功・失敗を問わず転送時に1トークンを消費する。開始と完了を1回ずつ送る操作は計2トークンを使う。1未満なら待たせず拒否し、消費しない。
-- キーにはプロキシが直接観測した接続元IPを使う。クライアント指定の転送ヘッダー、Cookie、credential IDには依存しない。同じNAT配下では枠を共有するため、登録の試行が同じIPからのログインにも影響する。複数IPからの分散試行はこの制限だけでは防げない。
+- キーにはホスト側プロキシが直接観測し、信頼済み経路で転送した接続元IPを使う。クライアント指定の転送ヘッダー、Cookie、credential IDには依存しない。同じNAT配下では枠を共有するため、登録の試行が同じIPからのログインにも影響する。複数IPからの分散試行はこの制限だけでは防げない。
 
 ## 認証フロー
 
@@ -67,7 +68,7 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 - 各リクエストでCookie値をハッシュし、DBの有効なsession hashと照合する。
 - 無操作期限は設けず、絶対期限のみを発行から30日とする。`created_at`と`expires_at`をサーバー側で検証し、期限をクライアント値だけで判断しない。
 - 認証成功後は必ず新しいsession IDを発行し、古い匿名challengeや既存sessionを認証済みとして昇格させない。
-- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで`expires_at <= now`のsession rowを削除する。発行に伴ってバックグラウンドで実行し、CLIは終了前に登録済みの処理を待つ。定期処理は設けない。
+- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで`expires_at <= now`のsession rowを削除する。`GET /api/sessions` で一覧の取得に成功した場合にも同じ削除を登録する。削除はバックグラウンドで実行し、CLIは終了前に登録済みの処理を待つ。定期処理は設けない。
 - セッション管理画面で現在のCookie値やそのハッシュを表示しない。
 - 認証完了時にUser-Agent、受信したallowlist対象UA-CH、信頼できる接続情報から得た発行元IPをsession rowへスナップショット保存する。CLI発行sessionではこれらをNULLにする。UAとUA-CHは偽装可能なので認証判断には使わない。
 - セッション一覧には発行元IP、User-Agent、UA-CHを表示できる。値は未取得または解析不能の場合があり、利用者の正当性を証明する情報とはみなさない。
