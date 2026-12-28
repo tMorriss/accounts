@@ -166,7 +166,7 @@ DB接続先が変わった場合はJenkinsの環境変数を更新して再デ�
 
 ## Jenkinsからのデプロイ
 
-Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブランチを `*/main`、実行ノードをサービス用OSアカウントで動く `accounts-deploy` に設定する。ビルド手順「シェルの実行」には `bash build/jenkins.sh` を指定する。対象ノードにはGit、Bash、Podman、`flock` とsystemdユーザーマネージャーが必要。
+Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブランチを `*/main`、実行ノードをサービス用OSアカウントで動く `accounts-deploy` に設定する。ビルド手順「シェルの実行」には `bash deploy/jenkins.sh` を指定する。対象ノードにはGit、Bash、Podman、`flock` とsystemdユーザーマネージャーが必要。
 
 `DATABASE_PASSWORD` はJenkins CredentialsのSecret textとしてビルド環境にバインドする。他の設定はJenkinsの環境変数として渡す。
 
