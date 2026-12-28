@@ -46,10 +46,6 @@ for setting in "${settings[@]}"; do
     fi
 done
 
-if ! command -v envsubst >/dev/null; then
-    echo 'Quadletの生成にはenvsubstが必要です。' >&2
-    exit 1
-fi
 mkdir -p "$unit_dir"
 exec 9>"$unit_dir/.accounts-deploy.lock"
 flock 9
