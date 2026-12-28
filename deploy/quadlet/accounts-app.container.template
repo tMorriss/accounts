@@ -1,5 +1,5 @@
 [Container]
-Image=localhost/accounts:@BUILD_TAG@
+Image=localhost/accounts:${BUILD_TAG}
 Pull=never
 ContainerName=accounts-app
 Pod=accounts.pod

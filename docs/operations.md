@@ -64,18 +64,17 @@ DB管理者が、空の専用データベースとアプリ専用ユーザーを
 
 ### イメージと設定
 
-サービス用アカウントで、同じリリースから両イメージをビルドする。
+サービス用アカウントで、同じリリースから両イメージをビルドする。Quadletの生成には `envsubst` を使う。
 
 ```sh
-BUILD_TAG="$(date +%Y%m%d%H%M%S%N)-$(git rev-parse HEAD)"
+export BUILD_TAG="$(date +%Y%m%d%H%M%S%N)-$(git rev-parse HEAD)"
 podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f Containerfile -t "localhost/accounts:$BUILD_TAG" .
 podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f deploy/nginx/Containerfile -t "localhost/accounts-nginx:$BUILD_TAG" .
 install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
 unit_dir="$HOME/.config/containers/systemd"
-install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/"
-for template in deploy/quadlet/*.container.template; do
+for template in deploy/quadlet/*.template; do
     unit=${template##*/}
-    sed "s|@BUILD_TAG@|$BUILD_TAG|g" "$template" > "$unit_dir/${unit%.template}"
+    envsubst '$BUILD_TAG' < "$template" > "$unit_dir/${unit%.template}"
 done
 ```
 
@@ -174,7 +173,7 @@ DB接続先が変わった場合はJenkinsの環境変数を更新して再デ�
 
 ## Jenkinsからのデプロイ
 
-Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブランチを `*/main`、実行ノードをサービス用OSアカウントで動く `accounts-deploy` に設定する。ビルド手順「シェルの実行」には `bash deploy/jenkins.sh` を指定する。対象ノードにはGit、Bash、Podman、`flock` とsystemdユーザーマネージャーが必要。
+Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブランチを `*/main`、実行ノードをサービス用OSアカウントで動く `accounts-deploy` に設定する。ビルド手順「シェルの実行」には `bash deploy/jenkins.sh` を指定する。対象ノードにはGit、Bash、Podman、`envsubst`、`flock` とsystemdユーザーマネージャーが必要。
 
 `DATABASE_PASSWORD` はJenkins CredentialsのSecret textとしてビルド環境にバインドする。他の設定はJenkinsの環境変数として渡す。
 

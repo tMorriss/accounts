@@ -2,7 +2,7 @@
 After=accounts-app.service
 
 [Container]
-Image=localhost/accounts-nginx:@BUILD_TAG@
+Image=localhost/accounts-nginx:${BUILD_TAG}
 Pull=never
 ContainerName=accounts-nginx
 Pod=accounts.pod

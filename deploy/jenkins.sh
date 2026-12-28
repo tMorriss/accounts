@@ -19,7 +19,7 @@ if [[ ! ${BUILD_NUMBER:-} =~ ^[0-9]+$ ]]; then
     echo 'JenkinsのBUILD_NUMBERには数字を指定してください。' >&2
     exit 1
 fi
-BUILD_TAG="$(date +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
+export BUILD_TAG="$(date +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
 app_image="localhost/accounts:$BUILD_TAG"
 nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 
@@ -46,6 +46,10 @@ for setting in "${settings[@]}"; do
     fi
 done
 
+if ! command -v envsubst >/dev/null; then
+    echo 'Quadletの生成にはenvsubstが必要です。' >&2
+    exit 1
+fi
 mkdir -p "$unit_dir"
 exec 9>"$unit_dir/.accounts-deploy.lock"
 flock 9
@@ -70,10 +74,9 @@ fi
 if [[ -f "$unit_dir/accounts.pod" ]]; then
     systemctl --user stop accounts-pod.service
 fi
-install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/accounts.pod"
-for template in deploy/quadlet/*.container.template; do
+for template in deploy/quadlet/*.template; do
     unit=${template##*/}
-    sed "s|@BUILD_TAG@|$BUILD_TAG|g" "$template" > "$unit_dir/${unit%.template}"
+    envsubst '$BUILD_TAG' < "$template" > "$unit_dir/${unit%.template}"
 done
 systemctl --user daemon-reload
 systemctl --user start "${services[@]}"
