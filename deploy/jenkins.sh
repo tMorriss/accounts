@@ -19,7 +19,7 @@ if [[ ! ${BUILD_NUMBER:-} =~ ^[0-9]+$ ]]; then
     echo 'JenkinsのBUILD_NUMBERには数字を指定してください。' >&2
     exit 1
 fi
-BUILD_TAG="$(date -u +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
+BUILD_TAG="$(date +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
 app_image="localhost/accounts:$BUILD_TAG"
 nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 
