@@ -1,5 +1,4 @@
 [Unit]
-Wants=accounts-app.service
 After=accounts-app.service
 
 [Container]
@@ -16,6 +15,3 @@ ReadOnly=true
 [Service]
 Restart=on-failure
 RestartSec=5s
-
-[Install]
-WantedBy=default.target

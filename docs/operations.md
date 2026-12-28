@@ -54,6 +54,8 @@ systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanと `--host-lo-to-ns-l
 sudo loginctl enable-linger accounts-svc
 ```
 
+ホストの起動時はsystemdユーザーマネージャーが `accounts-pod.service` を起動し、Podの依存関係でFastAPIとNginxも起動する。
+
 NginxとFastAPIは `UserNS=nomap` の同じPodで動く。コンテナ内のUID/GID 10001にはホストのsubuid/subgidが割り当てられる。NginxからFastAPIにはPod内の `127.0.0.1:8000` で接続する。Nginxの設定はイメージに含める。FastAPIのポートはPod内のループバックに限定する。ホストの `127.0.0.1:8084` をNginxコンテナのHTTPポート `8080` に転送する。ホスト側プロキシは同じホストから接続する。
 
 ### 外部MariaDBの準備
