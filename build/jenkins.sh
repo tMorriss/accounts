@@ -1,4 +1,5 @@
 #!/bin/bash
+set +x
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -11,18 +12,28 @@ if [[ -n ${GIT_PREVIOUS_COMMIT:-} && $revision != "$GIT_PREVIOUS_COMMIT" &&
 fi
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-config_dir="$HOME/.config/accounts"
 unit_dir="$HOME/.config/containers/systemd"
 units=(accounts-app.container accounts-nginx.container accounts.pod)
 services=(accounts-app.service accounts-nginx.service)
 app_image="localhost/accounts:$revision"
 nginx_image="localhost/accounts-nginx:$revision"
 
-if [[ ! -r "$config_dir/app.env" ]]; then
-    echo '設定ファイルを読み取れません: app.env' >&2
-    exit 1
+settings=(
+    DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USER DATABASE_PASSWORD
+    WEBAUTHN_RP_ID WEBAUTHN_RP_NAME WEBAUTHN_ORIGINS LOG_LEVEL
+)
+for setting in "${settings[@]}"; do
+    if [[ -z "${!setting:-}" ]]; then
+        echo "必須の環境変数がありません: $setting" >&2
+        exit 1
+    fi
+done
+SESSION_ABSOLUTE_TTL_SECONDS="${SESSION_ABSOLUTE_TTL_SECONDS:-2592000}"
+settings+=(SESSION_ABSOLUTE_TTL_SECONDS)
+if [[ -n "${COOKIE_DOMAIN:-}" ]]; then
+    settings+=(COOKIE_DOMAIN)
 fi
-podman secret exists accounts-db-password
+
 mkdir -p "$unit_dir"
 exec 9>"$unit_dir/.accounts-deploy.lock"
 flock 9
@@ -38,6 +49,8 @@ for unit in "${units[@]}"; do
     fi
 done
 changed=false
+secret_prefix="accounts-${backup##*.}-"
+created_secrets=()
 finish() {
     local result=$?
     if (( result != 0 )) && [[ $changed == true ]]; then
@@ -56,10 +69,23 @@ finish() {
             systemctl --user start "${services[@]}" || return "$result"
         fi
     fi
+    if (( result != 0 )); then
+        for secret in "${created_secrets[@]}"; do
+            podman secret rm "$secret" >/dev/null || true
+        done
+    fi
     rm -rf -- "$backup"
     return "$result"
 }
 trap finish EXIT
+
+# 以前のユニットが参照するSecretを保持したまま、新しい設定を登録する。
+for setting in "${settings[@]}"; do
+    key="${setting,,}"
+    secret="$secret_prefix${key//_/-}"
+    printf '%s' "${!setting}" | podman secret create "$secret" - >/dev/null
+    created_secrets+=("$secret")
+done
 
 changed=true
 if [[ -f "$backup/accounts-nginx.container" ]]; then
@@ -69,7 +95,12 @@ if [[ -f "$backup/accounts.pod" ]]; then
     systemctl --user stop accounts-pod.service
 fi
 install -m 0644 deploy/quadlet/accounts.pod "$unit_dir/accounts.pod"
-sed "s|^Image=.*|Image=$app_image|" deploy/quadlet/accounts-app.container > "$unit_dir/accounts-app.container"
+sed -e "s|^Image=.*|Image=$app_image|" -e "s|^Secret=accounts-|Secret=$secret_prefix|" \
+    deploy/quadlet/accounts-app.container > "$unit_dir/accounts-app.container"
+if [[ -n "${COOKIE_DOMAIN:-}" ]]; then
+    sed -i "/^Secret=.*target=SESSION_ABSOLUTE_TTL_SECONDS/a Secret=${secret_prefix}cookie-domain,type=env,target=COOKIE_DOMAIN" \
+        "$unit_dir/accounts-app.container"
+fi
 sed "s|^Image=.*|Image=$nginx_image|" deploy/quadlet/accounts-nginx.container > "$unit_dir/accounts-nginx.container"
 systemctl --user daemon-reload
 systemctl --user start "${services[@]}"

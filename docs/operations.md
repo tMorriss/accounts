@@ -71,18 +71,7 @@ install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
 install -m 0644 deploy/quadlet/* "$HOME/.config/containers/systemd/"
 ```
 
-DB管理者から受け取ったアプリ用パスワードを、秘密管理ツールから末尾改行なしで `podman secret create accounts-db-password -` の標準入力に渡す。権限0600の `~/.config/accounts/app.env` に次の公開設定を記入する。
-
-```dotenv
-DATABASE_HOST=db.example.invalid
-DATABASE_PORT=3306
-DATABASE_NAME=accounts
-DATABASE_USER=accounts
-WEBAUTHN_RP_ID=accounts.example.invalid
-WEBAUTHN_RP_NAME=Accounts
-WEBAUTHN_ORIGINS=https://accounts.example.invalid
-LOG_LEVEL=INFO
-```
+Jenkinsからデプロイする場合は、[フリースタイル・プロジェクトの設定](#jenkinsからのデプロイ)に従ってSecretを登録する。手動起動の場合は、`accounts-app.container` の各 `Secret=` に対応する名前でPodman secretを作る。値は秘密管理ツールから末尾改行なしで `podman secret create 名前 -` の標準入力に渡す。任意の `COOKIE_DOMAIN` を使用する場合は `accounts-cookie-domain` を作り、アプリのQuadletに `Secret=accounts-cookie-domain,type=env,target=COOKIE_DOMAIN` を追加する。
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
 
@@ -174,10 +163,16 @@ DELETE FROM `session`;
 COMMIT;
 ```
 
-DB接続先が変わった場合は `app.env` を更新する。アプリを起動し、管理CLIでユーザー一覧を確認する。バックアップ以降に追加・削除したパスキーを確認し、必要なら管理CLIで復旧する。
+DB接続先が変わった場合はJenkinsの資格情報を更新して再デプロイする。手動運用ではアプリが参照するPodman secretを更新する。アプリを起動し、管理CLIでユーザー一覧を確認する。バックアップ以降に追加・削除したパスキーを確認し、必要なら管理CLIで復旧する。
 
 ## Jenkinsからのデプロイ
 
-JenkinsでこのリポジトリのMultibranch Pipelineを作り、ルートの `Jenkinsfile` を指定する。`main` のデプロイは、対象ホストでサービス用OSアカウントとして動くエージェント（ラベル `accounts-deploy`）が実行する。エージェントにはGit、Bash、Podman、`flock` と稼働中のsystemdユーザーマネージャーが必要。対象ホストの初期セットアップで用意した `app.env` とPodman secretを使う。
+Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブランチを `*/main`、実行ノードをサービス用OSアカウントで動く `accounts-deploy` に設定する。ビルド手順「シェルの実行」には `bash build/jenkins.sh` を指定する。対象ノードにはGit、Bash、Podman、`flock` とsystemdユーザーマネージャーが必要。
 
-ジョブは同じコミットのFastAPIとNginxをビルドし、Nginxの構文を確認してからQuadletを更新する。起動とDB接続の確認に失敗した場合は以前のQuadlet定義に戻す。復旧用に旧イメージをホストに保持する。
+Jenkins CredentialsのSecret textをビルド環境で以下の変数にバインドする。
+
+- 必須のDB設定は `DATABASE_HOST`、`DATABASE_PORT`、`DATABASE_NAME`、`DATABASE_USER`、`DATABASE_PASSWORD`。
+- 必須のWebAuthn・ログ設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`、`LOG_LEVEL`。
+- 任意の設定は `SESSION_ABSOLUTE_TTL_SECONDS` と `COOKIE_DOMAIN`。TTLを省略した場合は2592000秒を登録し、Cookie Domainを省略した場合はhost-only Cookieを使う。
+
+ジョブは設定をデプロイごとのPodman secretとして登録し、コンテナに環境変数で注入する。同じコミットのFastAPIとNginxをビルドし、起動やDB接続の確認に失敗した場合は以前のQuadlet定義に戻す。ロールバックに必要な旧イメージと、旧定義が参照するSecretは保持する。

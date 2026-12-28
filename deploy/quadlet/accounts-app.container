@@ -8,8 +8,16 @@ Group=10001
 DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true
-EnvironmentFile=%h/.config/accounts/app.env
-Secret=accounts-db-password,type=env,target=DATABASE_PASSWORD
+Secret=accounts-database-host,type=env,target=DATABASE_HOST
+Secret=accounts-database-port,type=env,target=DATABASE_PORT
+Secret=accounts-database-name,type=env,target=DATABASE_NAME
+Secret=accounts-database-user,type=env,target=DATABASE_USER
+Secret=accounts-database-password,type=env,target=DATABASE_PASSWORD
+Secret=accounts-webauthn-rp-id,type=env,target=WEBAUTHN_RP_ID
+Secret=accounts-webauthn-rp-name,type=env,target=WEBAUTHN_RP_NAME
+Secret=accounts-webauthn-origins,type=env,target=WEBAUTHN_ORIGINS
+Secret=accounts-log-level,type=env,target=LOG_LEVEL
+Secret=accounts-session-absolute-ttl-seconds,type=env,target=SESSION_ABSOLUTE_TTL_SECONDS
 
 [Service]
 Restart=on-failure
