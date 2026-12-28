@@ -48,7 +48,7 @@
 
 ### ホストの準備
 
-systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanと `--host-lo-to-ns-lo` 対応のpastaを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
+systemdとcgroup v2を使うLinuxに、Quadlet対応Podmanを用意する。専用の非特権OSアカウント（以下は `accounts-svc`）にsubuid/subgidを割り当てる。
 
 ```sh
 sudo loginctl enable-linger accounts-svc
@@ -92,7 +92,7 @@ location / {
 }
 ```
 
-ホスト側プロキシはクライアントが送った `X-Forwarded-For` を上書きする。コンテナはpastaでループバックへ転送された接続（`127.0.0.1`）からのみそのヘッダーを採用し、取得したIPをレート制限とFastAPIへの転送に使う。公開側のschemeはHTTPSとしてFastAPIに渡す。ホストの8084番には同じホストのプロセスが接続できるため、ホスト上のプロセスも信頼境界に含める。
+ホスト側プロキシはクライアントが送った `X-Forwarded-For` を上書きする。PodはPodmanの既定ネットワークを使い、NginxはPod内の全IPv4アドレスの8080番で待ち受ける。Nginxは転送元がループバックまたはPod自身の待ち受けIPの場合にヘッダーのIPを採用する。それ以外の接続では直接の接続元IPを使う。採用したIPはレート制限とFastAPIへの転送に使う。公開側のschemeはHTTPSとしてFastAPIに渡す。ホストの8084番には同じホストのプロセスが接続できるため、ホスト上のプロセスも信頼境界に含める。
 
 ```sh
 systemctl --user daemon-reload
