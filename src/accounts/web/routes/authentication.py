@@ -58,14 +58,22 @@ async def verify(request: Request, service: FromDishka[AuthenticationService], s
     clear_auth_cookie(failure, cookie_domain=settings.cookie_domain)
     try:
         body = await request.json()
-        challenge_id = UUID(str(body['challenge_id']))
-        assertion = json.dumps(body.get('assertion'))
+        challenge_id_value = body['challenge_id']
+        if not isinstance(challenge_id_value, str):
+            return failure
+        challenge_id = UUID(challenge_id_value)
     except KeyError, TypeError, ValueError, RecursionError:
         return failure
 
+    try:
+        assertion = body.get('assertion')
+        response_json = json.dumps(assertion) if isinstance(assertion, dict) else None
+    except RecursionError:
+        response_json = None
+
     metadata = get_client_metadata(request.headers, request.client.host if request.client else None)
     try:
-        issued = await service.verify(challenge_id, assertion, metadata)
+        issued = await service.verify(challenge_id, response_json, metadata)
     except Exception:
         failure.status_code = 500
         return failure

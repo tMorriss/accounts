@@ -1,20 +1,20 @@
-# API・画面概要
+# API・画面仕様
 
-APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映する。この文書では機能と認可要件を固定する。Web画面と同一originでAPIを提供する。
+Web画面と同一originでJSON APIを提供する。FastAPIが生成するOpenAPIでは、各経路の入力形式と応答を確認できる。プロキシでの制限、Cookieの扱い、処理順序は本書に従う。
 
 ## 認証状態
 
-- 未認証クライアントは`/login`へ案内する。
-- ログイン開始・完了APIを除き、管理APIは有効なCookie sessionを要求する。
+- 認証が必要な画面でセッションが無効ならCookieを消去し、303で`/login`へ案内する。管理APIは同じ場合にCookieを消去して401を返す。画面と認証・管理APIの応答には`Cache-Control: no-store`を付ける。
+- 管理APIは有効なセッションを要求する。画面や管理APIで既存のセッションを照会できない場合は、Cookieを変更せずに500を返す。
 - WebAuthn options発行時にchallengeをDBへ保存する。challengeは全ceremonyで60秒有効、一回限り。ブラウザーが返すWebAuthn応答をサーバー側で検証する。ログイン時はcredential IDからサーバー側で所有者を引き、応答の`userHandle`を照合する。
-- JSON APIの状態変更にはCSRF防御を要求する。
+- すべてのPOSTとDELETEで、セッションを照会する前に`Origin`を検証する。許可済みのHTTPS originと完全一致するヘッダーが1つだけある場合に限り受け付ける。検証失敗時はCookieの有無にかかわらず403を返し、Cookieを変更しない。
 
 ## パスキーログイン
 
 両方のPOSTで許可されたHTTPSの `Origin` が必須。欠落・重複・不一致は処理前に403で拒否する。
 
 1. `POST /api/authentication/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。ブラウザーでは `PublicKeyCredential.parseRequestOptionsFromJSON(public_key)` で変換して `navigator.credentials.get` の `publicKey` に渡す。
-2. `POST /api/authentication/verify` に `challenge_id` と `assertion`（取得したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。成功時は204で新規Cookieを設定する。認証失敗時は401でCookieを消去し、optionsからやり直す。どちらも本文は空で、内部処理エラーは詳細を含まない500となる。
+2. `POST /api/authentication/verify` に `challenge_id` と `assertion`（取得したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。成功時は204で新規Cookieを設定する。認証失敗時は401、検証処理中の内部エラーは500を返す。どちらの失敗時もCookieを消去し、optionsからやり直す。このAPIの204、401、500の応答には本文がない。
 
 ## パスキー登録
 
@@ -46,31 +46,33 @@ APIの最終URL、JSON形式、エラーコードは実装時にOpenAPIへ反映
 
 ログインとパスキー登録の開始・完了APIは、送信元IPごとに[レート制限](architecture.md#ログインパスキー登録試行のレート制限)の枠を共有する。枠を使い切ると、プロキシが4経路すべてでHTTP 429と `Cache-Control: no-store` を返す。応答にcredentialや認証状態に関する情報を含めない。アプリに届く前の拒否なので認証・登録失敗とは区別し、Cookieを変更せず、challengeの発行・消費もしない。画面からは時間を置いてoptions取得からやり直す。
 
-## エンドポイント案
+## エンドポイント一覧
 
 | Method | Path | 用途 | 認証 |
 |---|---|---|---|
 | `GET` | `/login` | 認証ボタンだけの画面 | 不要 |
-| `POST` | `/api/authentication/options` | 期限切れchallengeを掃除し、discoverable認証options発行 | 不要 |
-| `POST` | `/api/authentication/verify` | `challenge_id`とassertion検証、期限切れsessionを掃除してsession発行 | 不要 |
+| `POST` | `/api/authentication/options` | discoverable認証用challengeとoptionsの発行 | 不要 |
+| `POST` | `/api/authentication/verify` | `challenge_id`とassertionの検証、新規sessionの発行 | 不要 |
 | `POST` | `/api/logout` | 現在sessionの失効、Cookie消去 | 必要 |
 | `GET` | `/` | 認証後のトップページ。各管理画面へのリンクを表示 | 必要 |
 | `GET` | `/passkeys` | パスキー管理画面 | 必要 |
 | `GET` | `/sessions` | セッション管理画面（一覧、失効、ログアウト） | 必要 |
 | `GET` | `/api/credentials` | 自分のcredential一覧 | 必要 |
-| `POST` | `/api/credentials/options` | 期限切れchallengeを掃除し、追加credential用options発行 | 必要 |
+| `POST` | `/api/credentials/options` | 登録用challengeとoptionsの発行 | 必要 |
 | `POST` | `/api/credentials/verify` | `challenge_id`と追加credential検証・登録。表示名は登録時に指定可能 | 必要 |
 | `DELETE` | `/api/credentials/{credential_id}` | credential削除（最後の1件は拒否） | 必要 |
 | `GET` | `/api/sessions` | 有効なセッション一覧（作成日時、期限、IP、User-Agent、各UA-CH項目を含む） | 必要 |
 | `DELETE` | `/api/sessions/{session_handle}` | 指定セッション失効 | 必要 |
 | `DELETE` | `/api/sessions` | 全セッション失効 | 必要 |
 
+期限切れ行の削除は、新しいchallengeまたはsessionの保存を確定した後に登録する。セッション一覧の取得成功時にも期限切れsessionの削除を登録する。各応答は削除の完了を待たない。
+
 ## Cookie
 
 - `__Secure-auth` CookieにはCSPRNGが生成したsession IDだけを格納する。
 - `Secure; HttpOnly; SameSite=Lax; Path=/`を必須とする。`COOKIE_DOMAIN`設定時はその値をDomain属性に設定する。
 - Cookie名は`__Secure-`接頭辞を使う。`__Host-`はDomain属性を許さないため使用しない。
-- CookieのMax-Ageは絶対期限を反映し、DBでもセッションの絶対期限を検証する。
+- CookieのMax-Ageは発行から30日の絶対期限までの残り秒数とする。サーバーでも期限を検証し、操作による延長は行わない。既存セッションの判定と一覧の `expires_at` には、DBの期限と発行から30日後の早い方を使う。
 - 認証失敗・期限切れ・ログアウト時には同じ属性でCookieを消去する。
 
 ## エラー

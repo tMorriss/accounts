@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
 from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapter
+from accounts.web.routes import authentication as authentication_routes
 
 
 @pytest.fixture
@@ -25,7 +27,7 @@ def endpoint(monkeypatch):
 
     pool = MagicMock(wait_closed=AsyncMock())
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock())
-    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock(), fetchall=AsyncMock(return_value=[]))
     pool.acquire.return_value.__aenter__.return_value = connection
     connection.cursor.return_value.__aenter__.return_value = cursor
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
@@ -157,7 +159,25 @@ def test_login(endpoint, private_key, public_key, case, monkeypatch):
                     assert (await post('verify', body))[0] == 401
                 else:
                     assert status == 401 and not writes
-        assert any('DELETE FROM `session`' in call.args[0] for call in cursor.execute.await_args_list) == (case in ('success', 'zero'))
+        assert any('SELECT `session_handle` FROM `session`' in call.args[0] for call in cursor.execute.await_args_list) == (
+            case in ('success', 'zero')
+        )
+
+    asyncio.run(exercise())
+
+
+def test_unserializable_assertion_consumes_challenge(endpoint, monkeypatch):
+    app, post, cursor, _ = endpoint
+    monkeypatch.setattr(challenges, 'time', lambda: 100)
+    monkeypatch.setattr(authentication_routes, 'json', SimpleNamespace(dumps=MagicMock(side_effect=RecursionError)))
+    cursor.fetchone.return_value = (b'nonce', 'authentication', None, None, 90, 150)
+    challenge_id = UUID(int=4)
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            status, headers, data = await post('verify', {'challenge_id': str(challenge_id), 'assertion': {}})
+            assert status == 401 and not data and b'Max-Age=0' in headers[b'set-cookie']
+            cursor.execute.assert_awaited_with('DELETE FROM `challenge` WHERE `challenge_id` = UNHEX(%s)', (challenge_id.hex,))
 
     asyncio.run(exercise())
 
@@ -169,6 +189,7 @@ def test_errors_and_origin(endpoint):
         async with app.router.lifespan_context(app):
             assert (await post('options', origin='https://other.example'))[0] == 403
             assert (await post('verify', {}))[0] == 401
+            assert (await post('verify', {'challenge_id': 10**31, 'assertion': {}}))[0] == 401
             cursor.execute.assert_not_awaited()
             cursor.execute.side_effect = RuntimeError('internal')
             assert (await post('options'))[::2] == (500, b'')

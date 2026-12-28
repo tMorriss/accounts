@@ -17,7 +17,14 @@ class MariaDBChallengeRepository(ChallengeRepository):
 
     async def delete_expired(self, now: int) -> None:
         async with self._connection.cursor() as cursor:
-            await cursor.execute('DELETE FROM `challenge` WHERE `expires_at` <= %s', (now,))
+            # 範囲DELETEによる有効行とのロック競合を避け、対象を主キー順に削除する。
+            await cursor.execute('SELECT `challenge_id` FROM `challenge` WHERE `expires_at` <= %s ORDER BY `challenge_id`', (now,))
+            rows = await cursor.fetchall()
+            if rows:
+                await cursor.executemany(
+                    'DELETE FROM `challenge` WHERE `challenge_id` = UNHEX(%s) AND `expires_at` <= %s',
+                    [(key.hex(), now) for (key,) in rows],
+                )
 
     async def insert(self, challenge: Challenge) -> None:
         binding = challenge.binding

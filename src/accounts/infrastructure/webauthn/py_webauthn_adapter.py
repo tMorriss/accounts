@@ -15,9 +15,11 @@ from webauthn.helpers import (
     decoded_public_key_to_cryptography,
     options_to_json_dict,
     parse_authentication_credential_json,
+    parse_cbor,
     parse_client_data_json,
     parse_registration_credential_json,
 )
+from webauthn.helpers.cose import COSEKTY, COSEKey
 from webauthn.helpers.structs import (
     AttestationConveyancePreference,
     AuthenticatorSelectionCriteria,
@@ -28,6 +30,14 @@ from webauthn.helpers.structs import (
 
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration, WebAuthn
 from accounts.domain.models import MAX_CREDENTIAL_ID_BYTES
+
+# credentialPublicKeyに許される必須項目だけを保存し、秘密鍵成分などの混入を拒否する。
+_PUBLIC_KEY_PARAMETERS = {
+    COSEKTY.EC2: {COSEKey.KTY, COSEKey.ALG, COSEKey.CRV, COSEKey.X, COSEKey.Y},
+    COSEKTY.OKP: {COSEKey.KTY, COSEKey.ALG, COSEKey.CRV, COSEKey.X},
+    COSEKTY.RSA: {COSEKey.KTY, COSEKey.ALG, COSEKey.N, COSEKey.E},
+    COSEKTY.ML_DSA: {COSEKey.KTY, COSEKey.ALG, COSEKey.PUB},
+}
 
 
 class PyWebAuthnAdapter(WebAuthn):
@@ -122,7 +132,10 @@ class PyWebAuthnAdapter(WebAuthn):
             # 自己申告のIDを保存せず、公開鍵が認証時に使える形式か確かめる。
             if verified.credential_id != attestation.raw_id or not 1 <= len(verified.credential_id) <= MAX_CREDENTIAL_ID_BYTES:
                 return None
-            decoded_public_key_to_cryptography(decode_credential_public_key(verified.credential_public_key))
+            public_key = decode_credential_public_key(verified.credential_public_key)
+            if parse_cbor(verified.credential_public_key).keys() != _PUBLIC_KEY_PARAMETERS.get(public_key.kty):
+                return None
+            decoded_public_key_to_cryptography(public_key)
         except Exception:
             return None
 

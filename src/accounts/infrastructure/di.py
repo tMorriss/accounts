@@ -3,6 +3,7 @@ from __future__ import annotations
 from asyncio import Queue, create_task
 from collections.abc import AsyncIterator
 from functools import partial
+from logging import getLogger
 
 from dishka import Provider, Scope, provide
 
@@ -15,7 +16,7 @@ from accounts.application.services.sessions import SessionService
 from accounts.application.services.users import UserService
 from accounts.application.services.webauthn import WebAuthnService
 from accounts.application.webauthn import WebAuthn
-from accounts.config import Settings
+from accounts.config import SESSION_ABSOLUTE_TTL_SECONDS, Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure.database import Database, open_database
 from accounts.infrastructure.repositories.challenges import challenge_transaction
@@ -28,6 +29,7 @@ from accounts.infrastructure.webauthn.py_webauthn_adapter import PyWebAuthnAdapt
 class ApplicationProvider(Provider):
     def __init__(self, settings: Settings) -> None:
         super().__init__()
+        getLogger('accounts').setLevel(settings.log_level)
         self._settings = settings
 
     @provide(scope=Scope.APP)
@@ -74,11 +76,9 @@ class SessionProvider(Provider):
 
     @provide(scope=Scope.APP)
     def get_session_service(
-        self, database: Database, settings: Settings, session_id_type: type[SessionId], cleanup_scheduler: CleanupScheduler
+        self, database: Database, session_id_type: type[SessionId], cleanup_scheduler: CleanupScheduler
     ) -> SessionService:
-        return SessionService(
-            partial(session_transaction, database), settings.session_absolute_ttl_seconds, session_id_type, cleanup_scheduler
-        )
+        return SessionService(partial(session_transaction, database), SESSION_ABSOLUTE_TTL_SECONDS, session_id_type, cleanup_scheduler)
 
 
 class UserProvider(Provider):

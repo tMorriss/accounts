@@ -2,10 +2,9 @@
 !pyproject.toml
 !uv.lock
 !README.md
-!src/
-!src/**
-**/__pycache__/
-**/*.py[cod]
-!deploy/
-!deploy/nginx/
+!src/accounts/**/*.py
+!src/accounts/templates/*.html
+!src/accounts/static/*.css
+!src/accounts/static/*.js
+!src/accounts/web/aaguid.json
 !deploy/nginx/nginx.conf

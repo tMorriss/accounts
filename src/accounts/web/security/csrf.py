@@ -15,4 +15,4 @@ async def require_allowed_origin(request: Request, settings: FromDishka[Settings
         if origin.startswith('https://') and origin in settings.webauthn_origins:
             return
 
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='リクエストを許可できません。')
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='リクエストを許可できません。', headers={'Cache-Control': 'no-store'})

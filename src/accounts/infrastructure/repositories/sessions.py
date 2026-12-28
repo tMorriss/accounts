@@ -7,8 +7,14 @@ from uuid import UUID
 from asyncmy.connection import Connection
 
 from accounts.application.ports import SessionRepository
+from accounts.config import SESSION_ABSOLUTE_TTL_SECONDS
 from accounts.domain.models import Session, SessionClientMetadata, SessionSummary
 from accounts.infrastructure.database import Database
+
+
+def _effective_expiry(created_at: int, expires_at: int) -> int:
+    # 旧設定で発行済みのセッションも30日を上限とし、短い期限は延ばさない。
+    return min(expires_at, created_at + SESSION_ABSOLUTE_TTL_SECONDS)
 
 
 class MariaDBSessionRepository(SessionRepository):
@@ -17,7 +23,18 @@ class MariaDBSessionRepository(SessionRepository):
 
     async def delete_expired(self, now: int) -> None:
         async with self._connection.cursor() as cursor:
-            await cursor.execute('DELETE FROM `session` WHERE `expires_at` <= %s', (now,))
+            # 有効なセッションを巻き込む範囲ロックを避け、削除時にも同じ期限条件を適用する。
+            cutoff = now - SESSION_ABSOLUTE_TTL_SECONDS
+            await cursor.execute(
+                'SELECT `session_handle` FROM `session` WHERE `expires_at` <= %s OR `created_at` <= %s ORDER BY `session_handle`',
+                (now, cutoff),
+            )
+            rows = await cursor.fetchall()
+            if rows:
+                await cursor.executemany(
+                    'DELETE FROM `session` WHERE `session_handle` = UNHEX(%s) AND (`expires_at` <= %s OR `created_at` <= %s)',
+                    [(handle.hex(), now, cutoff) for (handle,) in rows],
+                )
 
     async def insert(self, session: Session, metadata: SessionClientMetadata) -> None:
         async with self._connection.cursor() as cursor:
@@ -50,17 +67,19 @@ class MariaDBSessionRepository(SessionRepository):
         query = """
             SELECT `session_handle`, `user_id`, `created_at`, `expires_at`
             FROM `session`
-            WHERE `session_id_hash` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s
+            WHERE `session_id_hash` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s AND `created_at` > %s
         """
         if for_update:
             query += ' FOR UPDATE'
         async with self._connection.cursor() as cursor:
-            await cursor.execute(query, (session_id_hash.hex(), now, now))
+            await cursor.execute(query, (session_id_hash.hex(), now, now, now - SESSION_ABSOLUTE_TTL_SECONDS))
             row = await cursor.fetchone()
         if row is None:
             return None
         session_handle, user_id, created_at, expires_at = row
-        return Session(UUID(bytes=session_handle), UUID(bytes=user_id), session_id_hash, created_at, expires_at)
+        return Session(
+            UUID(bytes=session_handle), UUID(bytes=user_id), session_id_hash, created_at, _effective_expiry(created_at, expires_at)
+        )
 
     async def list_active(self, user_id: UUID, now: int) -> list[SessionSummary]:
         async with self._connection.cursor() as cursor:
@@ -70,14 +89,14 @@ class MariaDBSessionRepository(SessionRepository):
                        `sec_ch_ua_platform`, `sec_ch_ua_full_version_list`, `sec_ch_ua_platform_version`,
                        `sec_ch_ua_full_version`, `ip_address`
                 FROM `session`
-                WHERE `user_id` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s
+                WHERE `user_id` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s AND `created_at` > %s
                 ORDER BY `created_at`, `session_handle`
                 """,
-                (user_id.hex, now, now),
+                (user_id.hex, now, now, now - SESSION_ABSOLUTE_TTL_SECONDS),
             )
             rows = await cursor.fetchall()
         return [
-            SessionSummary(UUID(bytes=handle), created_at, expires_at, SessionClientMetadata(*metadata))
+            SessionSummary(UUID(bytes=handle), created_at, _effective_expiry(created_at, expires_at), SessionClientMetadata(*metadata))
             for handle, created_at, expires_at, *metadata in rows
         ]
 

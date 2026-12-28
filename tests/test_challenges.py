@@ -122,21 +122,32 @@ def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repos
     repository.delete.assert_awaited_once_with(CHALLENGE_ID)
 
 
+@pytest.mark.parametrize('after_lock', [99, 160])
+def test_consumption_rechecks_time_after_lock(monkeypatch, service_and_repository, after_lock):
+    service, repository, _ = service_and_repository
+    clock = iter((159, after_lock))
+    monkeypatch.setattr(challenges, 'time', clock.__next__)
+    repository.find_active_for_update.return_value = AUTHENTICATION
+
+    assert asyncio.run(service.consume(CHALLENGE_ID, binding=ChallengeBinding.authentication())) is None
+    repository.find_active_for_update.assert_awaited_once_with(CHALLENGE_ID, 159)
+    repository.delete.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
-    ('challenge', 'binding', 'expired'),
+    ('challenge', 'binding'),
     [
-        (AUTHENTICATION, ChallengeBinding.authentication(), True),
-        (AUTHENTICATION, ChallengeBinding.authentication(), True),
-        (REGISTRATION, ChallengeBinding.authentication(), False),
-        (AUTHENTICATION, ChallengeBinding.registration(SESSION), False),
-        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, user_id=UUID(int=4))), False),
-        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, session_id_hash=b'\xff' * 32)), False),
+        (None, ChallengeBinding.authentication()),
+        (REGISTRATION, ChallengeBinding.authentication()),
+        (AUTHENTICATION, ChallengeBinding.registration(SESSION)),
+        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, user_id=UUID(int=4)))),
+        (REGISTRATION, ChallengeBinding.registration(replace(SESSION, session_id_hash=b'\xff' * 32))),
     ],
 )
-def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, service_and_repository, challenge, binding, expired):
+def test_consumption_preserves_expired_or_mismatched_challenge(monkeypatch, service_and_repository, challenge, binding):
     service, repository, _ = service_and_repository
     monkeypatch.setattr(challenges, 'time', lambda: 100)
-    repository.find_active_for_update.return_value = None if expired else challenge
+    repository.find_active_for_update.return_value = challenge
 
     assert asyncio.run(service.consume(CHALLENGE_ID, binding=binding)) is None
     repository.find_active_for_update.assert_awaited_once_with(CHALLENGE_ID, 100)
@@ -149,6 +160,8 @@ def connection_and_cursor():
     cursor = connection.cursor.return_value.__aenter__.return_value
     cursor.execute = AsyncMock()
     cursor.fetchone = AsyncMock()
+    cursor.fetchall = AsyncMock(return_value=[])
+    cursor.executemany = AsyncMock()
     return connection, cursor
 
 
@@ -191,7 +204,16 @@ def test_transaction_repository_deletes_by_expiry_and_id(connection_and_cursor):
     async def exercise():
         async with challenge_transaction(database) as repository:
             await repository.delete_expired(160)
-            cursor.execute.assert_awaited_with('DELETE FROM `challenge` WHERE `expires_at` <= %s', (160,))
+            cursor.execute.assert_awaited_with(
+                'SELECT `challenge_id` FROM `challenge` WHERE `expires_at` <= %s ORDER BY `challenge_id`', (160,)
+            )
+            cursor.executemany.assert_not_awaited()
+            cursor.fetchall.return_value = [(CHALLENGE_ID.bytes,)]
+            await repository.delete_expired(160)
+            cursor.executemany.assert_awaited_once_with(
+                'DELETE FROM `challenge` WHERE `challenge_id` = UNHEX(%s) AND `expires_at` <= %s',
+                [(CHALLENGE_ID.hex, 160)],
+            )
             await repository.delete(CHALLENGE_ID)
             cursor.execute.assert_awaited_with('DELETE FROM `challenge` WHERE `challenge_id` = UNHEX(%s)', (CHALLENGE_ID.hex,))
 

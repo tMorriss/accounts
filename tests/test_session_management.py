@@ -109,7 +109,8 @@ def test_list_sessions(endpoint, monkeypatch):
             assert 'session_id_hash' not in query
             assert 'WHERE `user_id` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s' in query
             assert 'ORDER BY `created_at`, `session_handle`' in query
-            assert params == (USER_ID.hex, NOW, NOW)
+            assert 'AND `created_at` > %s' in query
+            assert params == (USER_ID.hex, NOW, NOW, NOW - 2_592_000)
 
             cursor.fetchall.return_value = []
             assert (await request('GET'))[::2] == (200, b'[]')
@@ -129,10 +130,29 @@ def test_mutations_require_session_and_one_allowed_origin(endpoint, method, path
 
     async def exercise():
         async with app.router.lifespan_context(app):
-            assert (await request(method, path, authenticated=False, origins=(ORIGIN,)))[0] == 401
+            status, headers, _ = await request(method, path, authenticated=False, origins=(ORIGIN,))
+            assert status == 401 and b'Max-Age=0' in headers[b'set-cookie']
+            assert headers[b'cache-control'] == b'no-store'
             for origins in ((), ('https://other.example',), (ORIGIN, ORIGIN)):
-                assert (await request(method, path, origins=origins))[0] == 403
-            assert all('SELECT' in call.args[0] for call in cursor.execute.await_args_list)
+                for authenticated in (True, False):
+                    status, headers, _ = await request(method, path, authenticated=authenticated, origins=origins)
+                    assert status == 403 and b'set-cookie' not in headers
+                    assert headers[b'cache-control'] == b'no-store'
+            cursor.execute.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
+def test_session_lookup_error_preserves_cookie_and_hides_internal_details(endpoint):
+    app, request, cursor, _, _, _ = endpoint
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            cursor.fetchone.side_effect = RuntimeError('internal database details')
+            status, headers, body = await request('GET')
+            assert status == 500 and b'internal' not in body
+            assert headers[b'cache-control'] == b'no-store'
+            assert b'set-cookie' not in headers
 
     asyncio.run(exercise())
 

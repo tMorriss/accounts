@@ -5,12 +5,15 @@ from typing import Annotated
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
+from fastapi.security import APIKeyCookie
 
 from accounts.application.services.sessions import SessionService
 from accounts.config import Settings
 from accounts.domain.models import Session
 from accounts.domain.session_id import SessionId
 from accounts.web.security.cookies import SESSION_COOKIE_NAME, clear_auth_cookie
+
+session_cookie = APIKeyCookie(name=SESSION_COOKIE_NAME, scheme_name='SessionCookie', auto_error=False)
 
 
 class PageLoginRequired(Exception):
@@ -21,14 +24,19 @@ class PageLoginRequired(Exception):
 
 @inject
 async def resolve_session(
-    request: Request, sessions: FromDishka[SessionService], session_id_type: FromDishka[type[SessionId]]
+    encoded_session_id: Annotated[str | None, Depends(session_cookie)],
+    sessions: FromDishka[SessionService],
+    session_id_type: FromDishka[type[SessionId]],
 ) -> Session | None:
-    encoded_session_id = request.cookies.get(SESSION_COOKIE_NAME, '')
     try:
-        session_id = session_id_type.from_encoded(encoded_session_id)
+        session_id = session_id_type.from_encoded(encoded_session_id or '')
     except ValueError:
         return None
-    return await sessions.authenticate(session_id)
+    try:
+        return await sessions.authenticate(session_id)
+    except Exception:
+        # DB障害はログイン失敗と区別し、Cookieを消去しない。
+        raise HTTPException(status_code=500, detail='処理に失敗しました。', headers={'Cache-Control': 'no-store'}) from None
 
 
 @inject
@@ -54,5 +62,5 @@ async def require_session(session: Annotated[Session | None, Depends(resolve_ses
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail='ログインが必要です。',
-        headers={'Set-Cookie': response.headers['set-cookie']},
+        headers={'Set-Cookie': response.headers['set-cookie'], 'Cache-Control': 'no-store'},
     )

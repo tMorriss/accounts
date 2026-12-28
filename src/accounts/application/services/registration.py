@@ -27,7 +27,7 @@ class RegistrationService:
 
         async with self._transaction() as repositories:
             active = await repositories.sessions.find_active(session.session_id_hash, int(time()), for_update=True)
-            if active != session:
-                return False
             now = int(time())
+            if active != session or not session.created_at <= now < session.expires_at:
+                return False
             return await repositories.credentials.insert(session.user_id, credential, display_name, now)

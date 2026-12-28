@@ -80,9 +80,10 @@ def test_issue(db, capsys, caplog):
     assert main(['status']) == 0
     assert capsys.readouterr().out == f'{other}\t先頭\n{user}\t対象\n'
     pool.close.reset_mock()
+    cursor.fetchall.return_value = []
 
     def check_connection_during_cleanup(query, parameters):
-        if 'DELETE FROM `session`' in query:
+        if 'SELECT `session_handle` FROM `session`' in query:
             pool.close.assert_not_called()
 
     cursor.execute.side_effect = check_connection_during_cleanup
@@ -100,7 +101,7 @@ def test_issue(db, capsys, caplog):
     assert digest.hex() not in output.err + caplog.text
     insert, cleanup = cursor.execute.await_args_list[-2:]
     assert 'INSERT INTO `session`' in insert.args[0]
-    assert 'DELETE FROM `session`' in cleanup.args[0]
+    assert 'SELECT `session_handle` FROM `session`' in cleanup.args[0]
     values = insert.args[1]
     assert values[1:3] == (digest.hex(), user.hex)
     assert values[4] - values[3] == 2592000

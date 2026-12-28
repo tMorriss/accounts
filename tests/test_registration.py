@@ -34,7 +34,7 @@ def endpoint(monkeypatch):
         monkeypatch.setattr(module, 'time', lambda: 100)
     pool = MagicMock(wait_closed=AsyncMock())
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock())
-    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock(), fetchall=AsyncMock(return_value=[]))
     pool.acquire.return_value.__aenter__.return_value = connection
     connection.cursor.return_value.__aenter__.return_value = cursor
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
@@ -114,6 +114,8 @@ def test_challenge_id_must_be_a_json_string(endpoint):
         'expired',
         'revoked',
         'session_expired',
+        'session_expired_during_lock',
+        'session_clock_rollback',
         'replay',
         'rollback',
     ],
@@ -162,6 +164,11 @@ def test_registration(endpoint, public_key, case, monkeypatch):
             ]
 
             async def execute(query, params):
+                if 'FROM `session`' in query and 'FOR UPDATE' in query:
+                    if case == 'session_expired_during_lock':
+                        monkeypatch.setattr(registration, 'time', lambda: SESSION_ROW[3])
+                    if case == 'session_clock_rollback':
+                        monkeypatch.setattr(registration, 'time', lambda: SESSION_ROW[2] - 1)
                 if 'INSERT INTO `credential`' in query:
                     if case == 'duplicate':
                         raise IntegrityError(1062, 'internal')
@@ -201,7 +208,8 @@ def test_registration(endpoint, public_key, case, monkeypatch):
                 assert '`expires_at` > %s' in session_lock
                 query_params = {query: params for query, params in calls}
                 assert query_params[challenge_lock][1:] == (100, 100)
-                assert query_params[session_lock][1:] == (100, 100)
+                assert 'AND `created_at` > %s' in session_lock
+                assert query_params[session_lock][1:] == (100, 100, 100 - 2_592_000)
             elif case == 'rollback':
                 assert status == 500 and data == b''
                 connection.rollback.assert_awaited_once()

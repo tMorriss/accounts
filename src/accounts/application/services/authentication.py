@@ -15,9 +15,9 @@ class AuthenticationService:
         self._challenges = challenges
         self._sessions = sessions
 
-    async def verify(self, challenge_id: UUID, assertion: str, metadata: SessionClientMetadata) -> IssuedSession | None:
+    async def verify(self, challenge_id: UUID, assertion: str | None, metadata: SessionClientMetadata) -> IssuedSession | None:
         challenge = await self._challenges.consume(challenge_id, binding=ChallengeBinding.authentication())
-        if challenge is None:
+        if challenge is None or assertion is None:
             return None
 
         async with self._transaction() as repositories:

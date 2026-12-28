@@ -10,19 +10,20 @@ from accounts.web.dependencies import require_page_session
 TEMPLATES = Path(__file__).resolve().parents[2] / 'templates'
 PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 PAGE_HEADERS = {'Cache-Control': 'no-store', 'Content-Security-Policy': PAGE_CSP}
+LOGIN_HEADERS = {**PAGE_HEADERS, 'Accept-CH': 'Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform-Version'}
 PASSKEY_HEADERS = {**PAGE_HEADERS, 'Content-Security-Policy': PAGE_CSP + '; img-src data:'}
 
 
 router = APIRouter()
 management_router = APIRouter(
     dependencies=[Depends(require_page_session)],
-    responses={303: {'description': 'ログイン画面へ移動'}},
+    responses={303: {'description': 'ログイン画面へ移動'}, 500: {'description': 'セッションの照会に失敗'}},
 )
 
 
 @router.get('/login', response_class=HTMLResponse)
 async def login_page() -> FileResponse:
-    return FileResponse(TEMPLATES / 'login.html', media_type='text/html; charset=utf-8', headers=PAGE_HEADERS)
+    return FileResponse(TEMPLATES / 'login.html', media_type='text/html; charset=utf-8', headers=LOGIN_HEADERS)
 
 
 @management_router.get('/', response_class=HTMLResponse)

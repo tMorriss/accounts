@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+SESSION_ABSOLUTE_TTL_SECONDS: Final = 30 * 24 * 60 * 60
 
 
 class Settings(BaseSettings):
@@ -26,11 +28,6 @@ class Settings(BaseSettings):
         min_length=1,
     )
     cookie_domain: str | None = Field(default=None, validation_alias='COOKIE_DOMAIN')
-    session_absolute_ttl_seconds: int = Field(
-        default=2_592_000,
-        validation_alias='SESSION_ABSOLUTE_TTL_SECONDS',
-        gt=0,
-    )
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] = Field(
         validation_alias='LOG_LEVEL',
     )
