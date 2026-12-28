@@ -17,6 +17,12 @@ function renderCredential(credential) {
   const row = rowTemplate.content.firstElementChild.cloneNode(true);
   const name = credential.display_name ?? '名前なし';
   row.querySelector('.passkey-name').textContent = name;
+  row.querySelector('.authenticator-name').textContent = credential.authenticator_name ?? '不明な認証器';
+  if (credential.authenticator_icon_dark?.startsWith('data:image/svg+xml;base64,')) {
+    const icon = row.querySelector('.passkey-authenticator img');
+    icon.src = credential.authenticator_icon_dark;
+    icon.hidden = false;
+  }
   row.querySelector('.created-at').textContent = dateFormat.format(credential.created_at * 1000);
   row.querySelector('.last-used-at').textContent = credential.last_used_at === null
     ? '未使用'

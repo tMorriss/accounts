@@ -212,6 +212,7 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             assert status == 200
             assert headers[b'content-type'].startswith(b'text/css')
             assert b'.page' in css
+            assert (await get('/static/aaguid.json', []))[0] == 404
             for template in ('management', 'login', 'passkeys', 'sessions'):
                 assert (await get(f'/static/{template}.html', []))[0] == 404
 
@@ -251,7 +252,9 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
                 assert status == 200
                 assert headers[b'content-type'].startswith(b'text/html')
                 assert headers[b'cache-control'] == b'no-store'
-                assert b"frame-ancestors 'none'" in headers[b'content-security-policy']
+                csp = headers[b'content-security-policy']
+                assert b"frame-ancestors 'none'" in csp
+                assert (b'img-src data:' in csp) == (path == '/passkeys')
                 assert b'set-cookie' not in headers
                 assert b'href="/static/accounts.css"' in body
                 assert session_id.encode().encode() not in body

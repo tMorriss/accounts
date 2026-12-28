@@ -108,6 +108,25 @@ input:focus-visible {
   white-space: pre-wrap;
 }
 
+.passkey-authenticator {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.passkey-authenticator img {
+  flex: none;
+  object-fit: contain;
+}
+
+.passkey-list .passkey-name {
+  grid-column: 1;
+  color: #ccc;
+  font-weight: 400;
+}
+
 .passkey-list dl {
   grid-column: 1;
   grid-row: 2;

@@ -13,6 +13,7 @@ class CredentialSummary:
     display_name: str | None
     created_at: int
     last_used_at: int | None
+    aaguid: UUID | None
 
 
 @dataclass(frozen=True, slots=True)

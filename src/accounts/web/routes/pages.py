@@ -10,6 +10,7 @@ from accounts.web.dependencies import require_page_session
 TEMPLATES = Path(__file__).resolve().parents[2] / 'templates'
 PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 PAGE_HEADERS = {'Cache-Control': 'no-store', 'Content-Security-Policy': PAGE_CSP}
+PASSKEY_HEADERS = {**PAGE_HEADERS, 'Content-Security-Policy': PAGE_CSP + '; img-src data:'}
 
 
 router = APIRouter()
@@ -31,7 +32,7 @@ async def management_page() -> FileResponse:
 
 @management_router.get('/passkeys', response_class=HTMLResponse)
 async def passkeys_page() -> FileResponse:
-    return FileResponse(TEMPLATES / 'passkeys.html', media_type='text/html; charset=utf-8', headers=PAGE_HEADERS)
+    return FileResponse(TEMPLATES / 'passkeys.html', media_type='text/html; charset=utf-8', headers=PASSKEY_HEADERS)
 
 
 @management_router.get('/sessions', response_class=HTMLResponse)
