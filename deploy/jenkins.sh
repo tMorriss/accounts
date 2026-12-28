@@ -15,7 +15,11 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 unit_dir="$HOME/.config/containers/systemd"
 config_dir="$HOME/.config/accounts"
 services=(accounts-app.service accounts-nginx.service)
-BUILD_TAG="$(date -u +%Y%m%d%H%M%S%N)-$revision"
+if [[ ! ${BUILD_NUMBER:-} =~ ^[0-9]+$ ]]; then
+    echo 'JenkinsのBUILD_NUMBERには数字を指定してください。' >&2
+    exit 1
+fi
+BUILD_TAG="$(date -u +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
 app_image="localhost/accounts:$BUILD_TAG"
 nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 

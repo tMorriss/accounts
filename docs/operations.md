@@ -175,4 +175,4 @@ Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブラ
 - 必須のWebAuthn・ログ設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`、`LOG_LEVEL`。
 - 任意の設定は `SESSION_ABSOLUTE_TTL_SECONDS` と `COOKIE_DOMAIN`。TTLを省略した場合は2592000秒を登録し、Cookie Domainを省略した場合はhost-only Cookieを使う。
 
-ジョブは通常設定をサービス用アカウントの `~/.config/accounts/app.env` に書き出し、`DATABASE_PASSWORD` だけをPodman secretに登録する。同じ `BUILD_TAG` をFastAPIとNginxのイメージタグと静的ファイルのURLに使い、`--pull=newer` でベースイメージの更新を確認してビルドし、デプロイ後に起動とDB接続を確認する。失敗した場合はジョブをエラーで終了する。
+ジョブは通常設定をサービス用アカウントの `~/.config/accounts/app.env` に書き出し、`DATABASE_PASSWORD` だけをPodman secretに登録する。Jenkinsの `BUILD_TAG` はUTCの年月日、コミットSHAの先頭7文字、ジョブのビルド番号をハイフンで連結する。同じ `BUILD_TAG` をFastAPIとNginxのイメージタグと静的ファイルのURLに使い、`--pull=newer` でベースイメージの更新を確認してビルドし、デプロイ後に起動とDB接続を確認する。失敗した場合はジョブをエラーで終了する。
