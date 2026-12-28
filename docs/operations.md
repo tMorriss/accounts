@@ -70,15 +70,15 @@ DB管理者が、空の専用データベースとアプリ専用ユーザーを
 export BUILD_TAG="$(date +%Y%m%d%H%M%S%N)-$(git rev-parse HEAD)"
 podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f Containerfile -t "localhost/accounts:$BUILD_TAG" .
 podman build --pull=newer --build-arg "BUILD_TAG=$BUILD_TAG" -f deploy/nginx/Containerfile -t "localhost/accounts-nginx:$BUILD_TAG" .
-install -d -m 0700 "$HOME/.config/containers/systemd" "$HOME/.config/accounts"
-unit_dir="$HOME/.config/containers/systemd"
+unit_dir="$HOME/.config/containers/systemd/accounts"
+install -d -m 0700 "$unit_dir"
 for template in deploy/quadlet/*.template; do
     unit=${template##*/}
     envsubst '$BUILD_TAG' < "$template" > "$unit_dir/${unit%.template}"
 done
 ```
 
-Jenkinsからデプロイする場合は、[フリースタイル・プロジェクトの設定](#jenkinsからのデプロイ)に従う。手動起動の場合は、`DATABASE_PASSWORD` 以外の設定を `~/.config/accounts/app.env` に `名前=値` 形式で記入し、権限を0600にする。DBパスワードは秘密管理ツールから末尾改行なしで `podman secret create --replace accounts-database-password -` の標準入力に渡す。
+Jenkinsからデプロイする場合は、[フリースタイル・プロジェクトの設定](#jenkinsからのデプロイ)に従う。手動起動の場合は、`DATABASE_PASSWORD` 以外の設定を `~/.config/containers/systemd/accounts/app.env` に `名前=値` 形式で記入し、権限を0600にする。DBパスワードは秘密管理ツールから末尾改行なしで `podman secret create --replace accounts-database-password -` の標準入力に渡す。
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
 
@@ -181,4 +181,4 @@ Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブラ
 - 必須のWebAuthn・ログ設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`、`LOG_LEVEL`。
 - 任意の設定は `SESSION_ABSOLUTE_TTL_SECONDS` と `COOKIE_DOMAIN`。TTLを省略した場合は2592000秒を登録し、Cookie Domainを省略した場合はhost-only Cookieを使う。
 
-ジョブは通常設定をサービス用アカウントの `~/.config/accounts/app.env` に書き出し、`DATABASE_PASSWORD` だけをPodman secretに登録する。Jenkinsの `BUILD_TAG` はJenkins実行ホストのローカル年月日（ホストがJSTなら日本時間）、コミットSHAの先頭7文字、ジョブのビルド番号をハイフンで連結する。同じ `BUILD_TAG` をFastAPIとNginxのイメージタグと静的ファイルのURLに使い、`--pull=newer` でベースイメージの更新を確認してビルドし、デプロイ後に起動とDB接続を確認する。失敗した場合はジョブをエラーで終了する。
+ジョブはQuadletを `~/.config/containers/systemd/accounts/` に配置する。旧配置からの再デプロイ時は、親ディレクトリにある同名のAccountsユニットを削除する。通常設定をサービス用アカウントの `~/.config/containers/systemd/accounts/app.env` に書き出し、`DATABASE_PASSWORD` だけをPodman secretに登録する。Jenkinsの `BUILD_TAG` はJenkins実行ホストのローカル年月日（ホストがJSTなら日本時間）、コミットSHAの先頭7文字、ジョブのビルド番号をハイフンで連結する。同じ `BUILD_TAG` をFastAPIとNginxのイメージタグと静的ファイルのURLに使い、`--pull=newer` でベースイメージの更新を確認してビルドし、デプロイ後に起動とDB接続を確認する。失敗した場合はジョブをエラーで終了する。

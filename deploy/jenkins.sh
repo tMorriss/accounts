@@ -47,11 +47,11 @@ nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 echo "[INFO] ビルドタグ: $BUILD_TAG"
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-unit_dir="$HOME/.config/containers/systemd"
-config_dir="$HOME/.config/accounts"
+quadlet_dir="$HOME/.config/containers/systemd"
+unit_dir="$quadlet_dir/accounts"
 services=(accounts-app.service accounts-nginx.service)
-mkdir -p "$unit_dir"
-exec 9>"$unit_dir/.accounts-deploy.lock"
+install -d -m 0700 "$unit_dir"
+exec 9>"$quadlet_dir/.accounts-deploy.lock"
 flock 9
 
 # イメージをビルドし、Nginxの設定を検証する。
@@ -68,28 +68,30 @@ podman run --rm --network none --userns nomap --cap-drop ALL --read-only "$nginx
 
 # 環境設定を書き出し、DBパスワードをPodman Secretに登録する。
 echo '[INFO] アプリケーションの設定を配置します。'
-install -d -m 0700 "$config_dir"
-env_file=$(mktemp "$config_dir/.app.env.XXXXXX")
+env_file=$(mktemp "$unit_dir/.app.env.XXXXXX")
 trap 'rm -f -- "$env_file"' EXIT
 for setting in "${settings[@]}"; do
   printf '%s=%s\n' "$setting" "${!setting}"
 done > "$env_file"
 
 printf '%s' "$DATABASE_PASSWORD" | podman secret create --replace accounts-database-password - >/dev/null
-mv -f -- "$env_file" "$config_dir/app.env"
+mv -f -- "$env_file" "$unit_dir/app.env"
 
 # 既存サービスを停止してQuadletユニットを配置する。
 echo '[INFO] Quadletユニットを配置します。'
-if [[ -f "$unit_dir/accounts-nginx.container" ]]; then
+if [[ -f "$unit_dir/accounts-nginx.container" || -f "$quadlet_dir/accounts-nginx.container" ]]; then
   systemctl --user stop "${services[@]}"
 fi
-if [[ -f "$unit_dir/accounts.pod" ]]; then
+if [[ -f "$unit_dir/accounts.pod" || -f "$quadlet_dir/accounts.pod" ]]; then
   systemctl --user stop accounts-pod.service
 fi
 for template in deploy/quadlet/*.template; do
   unit=${template##*/}
   envsubst '$BUILD_TAG' < "$template" > "$unit_dir/${unit%.template}"
 done
+
+# 旧配置のAccountsユニットだけを削除し、同名ユニットの重複を防ぐ。
+rm -f -- "$quadlet_dir/"{accounts.pod,accounts-app.container,accounts-nginx.container}
 
 # systemdユーザーマネージャーを再読み込みしてサービスを起動する。
 echo '[INFO] サービスを起動します。'

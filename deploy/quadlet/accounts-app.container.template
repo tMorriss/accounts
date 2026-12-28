@@ -8,7 +8,7 @@ Group=10001
 DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true
-EnvironmentFile=%h/.config/accounts/app.env
+EnvironmentFile=%h/.config/containers/systemd/accounts/app.env
 Secret=accounts-database-password,type=env,target=DATABASE_PASSWORD
 
 [Service]
