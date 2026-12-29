@@ -114,13 +114,11 @@ def test_challenge_id_must_be_a_json_string(endpoint):
         'expired',
         'revoked',
         'session_expired',
-        'session_expired_during_lock',
-        'session_clock_rollback',
         'replay',
         'rollback',
     ],
 )
-def test_registration(endpoint, public_key, case, monkeypatch):
+def test_registration(endpoint, public_key, case):
     app, post, cursor, connection = endpoint
 
     async def exercise():
@@ -164,11 +162,6 @@ def test_registration(endpoint, public_key, case, monkeypatch):
             ]
 
             async def execute(query, params):
-                if 'FROM `session`' in query and 'FOR UPDATE' in query:
-                    if case == 'session_expired_during_lock':
-                        monkeypatch.setattr(registration, 'time', lambda: SESSION_ROW[3])
-                    if case == 'session_clock_rollback':
-                        monkeypatch.setattr(registration, 'time', lambda: SESSION_ROW[2] - 1)
                 if 'INSERT INTO `credential`' in query:
                     if case == 'duplicate':
                         raise IntegrityError(1062, 'internal')

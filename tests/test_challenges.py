@@ -122,18 +122,6 @@ def test_consumption_locks_then_deletes_only_once(monkeypatch, service_and_repos
     repository.delete.assert_awaited_once_with(CHALLENGE_ID)
 
 
-@pytest.mark.parametrize('after_lock', [99, 160])
-def test_consumption_rechecks_time_after_lock(monkeypatch, service_and_repository, after_lock):
-    service, repository, _ = service_and_repository
-    clock = iter((159, after_lock))
-    monkeypatch.setattr(challenges, 'time', clock.__next__)
-    repository.find_active_for_update.return_value = AUTHENTICATION
-
-    assert asyncio.run(service.consume(CHALLENGE_ID, binding=ChallengeBinding.authentication())) is None
-    repository.find_active_for_update.assert_awaited_once_with(CHALLENGE_ID, 159)
-    repository.delete.assert_not_awaited()
-
-
 @pytest.mark.parametrize(
     ('challenge', 'binding'),
     [

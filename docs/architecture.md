@@ -44,7 +44,7 @@ Nginxコンテナで、アプリへ転送する前に送信元IPごとに制限�
 2. サーバーがdiscoverable credential向けの認証optionsと一時challengeを作り、challenge rowをMariaDBへcommitしてからoptionsを返す。
 3. ブラウザーがnavigator.credentials.getを呼び、ユーザーがパスキーを選んでユーザー検証を行う。
 4. ブラウザーがoptions応答の`challenge_id`と取得したassertionをサーバーへ返す。
-5. サーバーはchallenge行をロックし、ceremony・期限・ユーザー/セッションの紐付けを確認してから、行の削除をcommitする。
+5. サーバーは期限条件を満たすchallenge行をロックし、ceremonyとユーザー/セッションの紐付けを確認してから、行の削除をcommitする。
 6. 別のトランザクションでcredential IDに対応する行をロックし、その行の情報を使ってWebAuthn応答を検証する。成功時は同じトランザクションでcredentialの利用情報を更新し、新しいセッションを作成する。セッションIDはCSPRNGによる256 bit以上の値をbase64url表現し、DBにはSHA-256ハッシュを保存する。
 7. Cookieには平文のセッションIDだけを設定する。ユーザーID、credential ID、権限、期限などはCookieに含めない。
 
@@ -52,9 +52,9 @@ challengeはプロセス内に保持せず、専用の`challenge`テーブルに
 
 期限切れchallenge rowは、新しいchallengeの保存をcommitした後、別のトランザクションで削除する。発行に伴ってバックグラウンドで実行する。challenge完了処理でも期限を必ず検証するため、掃除がまだ行われていない期限切れrowを有効扱いしない。
 
-options応答にはUUIDv7の`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではWebAuthn応答の検証前にDB行をロックし、期限・ceremony・ユーザー/セッションの紐付けを確認して削除をcommitする。同じchallengeへの並行要求のうち検証に進めるのは1件だけとなる。検証や後続のDB更新が失敗した場合は、新しいoptionsを取得して再試行する。
+options応答にはUUIDv7の`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではWebAuthn応答の検証前に期限条件を満たすDB行をロックし、ceremonyとユーザー/セッションの紐付けを確認して削除をcommitする。同じchallengeへの並行要求のうち検証に進めるのは1件だけとなる。検証や後続のDB更新が失敗した場合は、新しいoptionsを取得して再試行する。
 
-challengeの消費とパスキー登録直前のセッション検証では、SQLで有効期間を絞り込んだうえで、行ロックの取得後にもサーバー時刻で `created_at <= now < expires_at` を確認する。ロックを待つ間に失効した場合は処理を拒否する。
+challengeの消費とパスキー登録直前のセッション検証では、ロック付きSQLの発行直前に取得したサーバー時刻で有効期間を判定する。ロックの待機中に期限に達した行も、判定時点で有効なら処理の対象となる。
 
 ## CLIによる初期登録・復旧
 

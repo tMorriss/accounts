@@ -52,7 +52,7 @@ Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各
 
 1. `ChallengeService.issue()` は照合用のUUIDv7と、暗号学的乱数32バイトのchallenge値を生成する。ログイン時は `ChallengeBinding.authentication()` でユーザーとセッションを未指定にする。登録時は `ChallengeBinding.registration(session)` で認証済みユーザーのIDとセッションIDのハッシュに紐付ける。
 2. 挿入直前のサーバー時刻を起点に60秒の有効期限を設定し、MariaDBへの保存をコミットする。`WebAuthnService` は保存したchallenge値でoptionsを作成する。ブラウザーには照合用の `challenge_id` と `public_key` を返す。
-3. 完了時は `ChallengeService.consume()` が主キーと `created_at <= now < expires_at` を条件に [SELECT … FOR UPDATE](https://mariadb.com/kb/en/for-update/) で行をロックする。ロックの取得後にサーバー時刻を読み直し、有効期間を再確認する。期限内で処理種別、ユーザーID、セッションIDのハッシュが一致する場合だけ、同じ接続で行を削除してコミットする。
+3. 完了時は `ChallengeService.consume()` が主キーとクエリ発行直前のサーバー時刻による `created_at <= now < expires_at` を条件に [SELECT … FOR UPDATE](https://mariadb.com/kb/en/for-update/) で行をロックする。取得した行の処理種別、ユーザーID、セッションIDのハッシュが一致する場合だけ、同じ接続で行を削除してコミットする。
 4. 削除を確定した要求だけがWebAuthnの応答検証に進む。同じchallengeを使う並行要求は、先行する削除の確定後に行を取得できない。応答が不正な場合や後続のDB更新が失敗した場合も使用済みとなり、再試行には新しいoptionsが必要になる。
 
 ### WebAuthn検証
@@ -69,7 +69,7 @@ Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各
 
 1. `RegistrationService.options()` は認証済みのセッションからユーザーIDを取得し、DBから読み取ったユーザー名とともに登録optionsに使う。初回登録と復旧でも同じ経路を使う。
 2. `RegistrationService.verify()` は `WebAuthnService` を通じてユーザーとセッションに紐付いたchallengeを消費する。その後、DBのロックを保持せずに登録応答を検証する。
-3. 検証成功後、別のトランザクションで期限条件を満たすセッション行をロックする。ロックの取得後もサーバー時刻で有効期間を再確認し、リクエスト認証時のセッションと一致する場合にcredentialを保存する。credential IDが重複した場合は他の登録失敗と共通の応答を返す。秘密鍵は保存せず、任意の表示名は登録時のみ指定できる。
+3. 検証成功後、別のトランザクションでクエリ発行直前のサーバー時刻を使って期限条件を満たすセッション行をロックする。取得した行がリクエスト認証時のセッションと一致する場合にcredentialを保存する。credential IDが重複した場合は他の登録失敗と共通の応答を返す。秘密鍵は保存せず、任意の表示名は登録時のみ指定できる。
 
 ### パスキー一覧と削除
 
