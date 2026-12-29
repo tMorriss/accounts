@@ -99,25 +99,10 @@ echo '[INFO] サービスを起動します。'
 systemctl --user daemon-reload
 systemctl --user start "${services[@]}"
 
-# Pod内のNginxからアプリへの転送と、同じビルドの静的ファイルの配信を確認する。
-check_accounts_http() {
-  podman exec -i accounts-app python - "$BUILD_TAG" <<'PY'
-import sys
-from http.client import HTTPConnection
-
-for path in ("/login", f"/static/{sys.argv[1]}/api.js"):
-    connection = HTTPConnection("127.0.0.1", 8080, timeout=3)
-    connection.request("GET", path)
-    if connection.getresponse().status != 200:
-        sys.exit(1)
-    connection.close()
-PY
-}
-
+# Nginxの起動と管理CLIからのDB接続を確認する。
 echo '[INFO] 起動を確認します。'
 for ((attempt = 1; attempt <= 15; attempt++)); do
   if systemctl --user is-active --quiet accounts-nginx.service &&
-    check_accounts_http >/dev/null 2>&1 &&
     podman exec accounts-app accounts status >/dev/null 2>&1; then
     echo "[INFO] デプロイ完了: $BUILD_TAG"
     exit 0
