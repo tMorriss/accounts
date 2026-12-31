@@ -3,7 +3,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "personal-accounts"
+name = "accounts"
 version = "0.1.0"
 description = "個人用アカウント管理基盤"
 readme = "README.md"
