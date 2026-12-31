@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Final, Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 SESSION_ABSOLUTE_TTL_SECONDS: Final = 30 * 24 * 60 * 60
@@ -43,6 +43,11 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(',') if origin.strip()]
         return value
+
+    @field_validator('webauthn_origins')
+    @classmethod
+    def filter_webauthn_origins(cls, origins: list[str], info: ValidationInfo) -> list[str]:
+        return allowed_origins(info.data.get('webauthn_rp_id', ''), origins)
 
 
 def load_settings() -> Settings:

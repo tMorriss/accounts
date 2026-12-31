@@ -144,7 +144,7 @@ def setup(monkeypatch):
     repository.find_active_for_update.side_effect = find_active_for_update
     repository.delete.side_effect = delete
     challenge_service = ChallengeService(transaction, cleanups.append)
-    adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
+    adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
     return WebAuthnService(challenge_service, adapter), rows, cleanups, events, now
 
 

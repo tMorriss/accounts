@@ -113,5 +113,8 @@ def test_load_settings_handles_validation_error_without_locations(monkeypatch: p
 )
 def test_local_http_origin_requires_explicit_origin_and_local_rp(rp_id, origin, allowed):
     https = 'https://accounts.example'
-    assert config.allowed_origins(rp_id, [https]) == [https]
-    assert config.allowed_origins(rp_id, [https, origin]) == ([https, origin] if allowed else [https])
+    values = {**VALID_ENVIRONMENT, 'WEBAUTHN_RP_ID': rp_id}
+    assert config.Settings(**values).webauthn_origins == ['https://localhost']
+    values['WEBAUTHN_ORIGINS'] = f'{https},{origin}'
+    settings = config.Settings(**values)
+    assert settings.webauthn_origins == ([https, origin] if allowed else [https])

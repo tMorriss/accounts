@@ -24,7 +24,7 @@
 
 Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各ルーター、Dishkaの非同期コンテナを組み立てる。各ライブラリの互換バージョン範囲は [pyproject.toml](../pyproject.toml) に記載し、開発・CI・配布に使うバージョンを [uv.lock](../uv.lock) で固定する。
 
-- `config.py` は `pydantic-settings` で[環境変数](operations.md#環境変数)を読み取る。`.env` は読み込まない。必須値に不備があれば値を伏せて項目名を報告する。`DATABASE_PASSWORD` は `SecretStr` で保持し、接続時にドライバーへ渡す。RP ID、origin、Cookie Domainのホスト名と相互の整合性は運用者が確認する。
+- `config.py` は `pydantic-settings` で[環境変数](operations.md#環境変数)を読み取る。`.env` は読み込まない。設定の読み込み時に許可originを一度だけ絞り込み、CSRF検査とWebAuthn検証で同じ一覧を参照する。必須値に不備があれば値を伏せて項目名を報告する。`DATABASE_PASSWORD` は `SecretStr` で保持し、接続時にドライバーへ渡す。RP ID、origin、Cookie Domainのホスト名と相互の整合性は運用者が確認する。
 - Dishkaの `Scope.APP` で設定、DB接続プール、各サービス、WebAuthnアダプター、期限切れ行の削除キューを共有する。サービスは利用者やリクエストごとの状態を保持しない。
 - `FastapiProvider` と `setup_dishka` による [FastAPI連携](https://dishka.readthedocs.io/en/latest/integrations/fastapi.html) がHTTP要求ごとの `Scope.REQUEST` を管理する。ルートと認証処理は `@inject` と `FromDishka` でサービスを受け取る。CookieやHTTPヘッダーに応じた検査にはFastAPIの `Depends` を使う。
 - FastAPIのlifespan開始時に `Database` を取得し、`asyncmy` でMariaDBに接続する。プールは1接続で開始し、上限は10接続、文字セットは `utf8mb4`、自動コミットは無効とする。[初期スキーマ](operations.md#db初期スキーマ)は別途手動で適用する。

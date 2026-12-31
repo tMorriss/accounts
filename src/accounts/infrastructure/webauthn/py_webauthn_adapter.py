@@ -29,7 +29,6 @@ from webauthn.helpers.structs import (
 )
 
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration, WebAuthn
-from accounts.config import allowed_origins
 from accounts.domain.models import MAX_CREDENTIAL_ID_BYTES
 
 # credentialPublicKeyに許される必須項目だけを保存し、秘密鍵成分などの混入を拒否する。
@@ -45,7 +44,7 @@ class PyWebAuthnAdapter(WebAuthn):
     def __init__(self, rp_id: str, origins: list[str], *, rp_name: str) -> None:
         self._rp_id = rp_id
         self._rp_name = rp_name
-        self._origins = allowed_origins(rp_id, origins)
+        self._origins = origins
 
     def authentication_options(self, challenge: bytes, timeout_ms: int) -> dict[str, object]:
         options = generate_authentication_options(
