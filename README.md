@@ -44,7 +44,7 @@ Python 3.15以上とuv 0.14系を用意する。CIとコンテナビルドでは
 uv sync --locked
 ```
 
-アプリは起動時に[必須環境変数](docs/operations.md#環境変数)を検査し、MariaDBに接続する。[DB初期化](#db初期化)を済ませ、ブラウザーが信頼する `localhost` 用の開発証明書と秘密鍵をリポジトリ外に用意する。以下はPowerShell 7.1以降で `https://localhost:8443` を使う例。DBの接続先と証明書のパスは開発環境に合わせる。
+アプリは起動時に[必須環境変数](docs/operations.md#環境変数)を検査し、MariaDBに接続する。[DB初期化](#db初期化)を済ませ、開発用DBに接続する。以下はPowerShell 7.1以降の例。起動後はChromiumで `http://localhost:8000/login` を開く。開発証明書やプロキシは不要。WebAuthnのRP IDと一致するよう、URLには `localhost` を使う。Cookieはポート間で共有されるため、開発専用のブラウザープロファイルを推奨する。
 
 ```powershell
 $env:DATABASE_HOST = 'localhost'
@@ -54,9 +54,10 @@ $env:DATABASE_USER = 'accounts'
 $env:DATABASE_PASSWORD = Read-Host '開発用DBのパスワード' -MaskInput
 $env:WEBAUTHN_RP_ID = 'localhost'
 $env:WEBAUTHN_RP_NAME = 'Accounts (development)'
-$env:WEBAUTHN_ORIGINS = 'https://localhost:8443'
+$env:WEBAUTHN_ORIGINS = 'http://localhost:8000'
+Remove-Item Env:COOKIE_DOMAIN -ErrorAction SilentlyContinue
 $env:LOG_LEVEL = 'INFO'
-uv run --locked uvicorn accounts.main:app --app-dir src --reload --host 127.0.0.1 --port 8443 --no-proxy-headers --no-access-log --ssl-certfile "$HOME/certs/localhost.crt" --ssl-keyfile "$HOME/certs/localhost.key"
+uv run --locked uvicorn accounts.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 ```
 
 不足・不正な設定がある場合は変数名だけを表示する。設定値や環境変数の一覧はログへ出さない。実運用では`DATABASE_PASSWORD`をsecret注入機構から渡す。

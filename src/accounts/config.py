@@ -8,6 +8,11 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 SESSION_ABSOLUTE_TTL_SECONDS: Final = 30 * 24 * 60 * 60
 
 
+def allowed_origins(rp_id: str, origins: list[str]) -> list[str]:
+    """公開環境はHTTPSに限定し、開発用のlocalhostだけHTTPを許可する。"""
+    return [origin for origin in origins if origin.startswith('https://') or (rp_id == 'localhost' and origin == 'http://localhost:8000')]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         case_sensitive=True,

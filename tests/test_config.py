@@ -98,3 +98,20 @@ def test_load_settings_handles_validation_error_without_locations(monkeypatch: p
 
     with pytest.raises(RuntimeError, match='設定項目を確認してください'):
         config.load_settings()
+
+
+@pytest.mark.parametrize(
+    ('rp_id', 'origin', 'allowed'),
+    [
+        ('localhost', 'http://localhost:8000', True),
+        ('localhost', 'http://localhost:8001', False),
+        ('localhost', 'http://localhost:8000.example.org', False),
+        ('localhost', 'http://127.0.0.1:8000', False),
+        ('accounts.example', 'http://localhost:8000', False),
+        ('accounts.example', 'http://accounts.example', False),
+    ],
+)
+def test_local_http_origin_requires_explicit_origin_and_local_rp(rp_id, origin, allowed):
+    https = 'https://accounts.example'
+    assert config.allowed_origins(rp_id, [https]) == [https]
+    assert config.allowed_origins(rp_id, [https, origin]) == ([https, origin] if allowed else [https])

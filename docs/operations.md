@@ -28,6 +28,8 @@
 
 ## 環境変数
 
+公開環境ではHTTPSを必須とする。ローカル開発ではRP IDが `localhost` で、許可originに `http://localhost:8000` を明示した場合に限り、このHTTP originをCSRF検査とWebAuthn検証の両方で許可する。 [ローカル起動手順](../README.md#ローカル起動開発用)を参照。
+
 `COOKIE_DOMAIN` のみ省略できる。実際の設定値をリポジトリに含めない。
 
 | 変数 | 秘密 | 用途 |
@@ -39,7 +41,7 @@
 | `DATABASE_PASSWORD` | はい | DB接続パスワード |
 | `WEBAUTHN_RP_ID` | いいえ | WebAuthn RP ID |
 | `WEBAUTHN_RP_NAME` | いいえ | 必須。パスキー登録時にブラウザーや認証器へ渡すサービス表示名。空文字や空白のみの値は使用不可 |
-| `WEBAUTHN_ORIGINS` | いいえ | WebAuthnと状態変更APIで許可するHTTPS originのカンマ区切り一覧。各originを完全一致で照合する |
+| `WEBAUTHN_ORIGINS` | いいえ | WebAuthnと状態変更APIで許可するoriginのカンマ区切り一覧。各originを完全一致で照合する |
 | `COOKIE_DOMAIN` | いいえ | Cookieを共有する公開ホストまたは親ドメイン。未設定時はhost-only |
 | `LOG_LEVEL` | いいえ | `accounts` ロガーのレベル。`DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL` のいずれか |
 

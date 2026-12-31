@@ -56,7 +56,7 @@
 
 ## 非機能要件
 
-- 公開エンドポイントはHTTPSのみで提供する。WebAuthn RP IDと許可originを明示設定し、Hostヘッダーから推測しない。
+- 公開環境ではHTTPSを必須とする。ローカル開発ではRP IDが `localhost` で、許可originに `http://localhost:8000` を明示した場合に限り、このHTTP originをCSRF検査とWebAuthn検証の両方で許可する。WebAuthn RP IDと許可originを明示設定し、Hostヘッダーから推測しない。
 - DB接続、HTTP処理などのI/Oは非同期対応ライブラリを使う。暗号処理やWebAuthnライブラリが同期専用の場合はイベントループを長時間ブロックしない。
 - DBはMariaDBとする。アプリケーションはPodman上で動作する。
 - 時刻はUnix timeの秒単位、UTC基準の整数値で保存する。

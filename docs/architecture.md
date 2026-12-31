@@ -17,7 +17,7 @@ FastAPIでHTTP要求を受け、`asyncmy`の接続プールを介してMariaDB�
 
 - `WEBAUTHN_RP_ID`: 公開ホスト名（例示値を設定ファイルに実値として置かない）。
 - `WEBAUTHN_RP_NAME`: 登録optionsの`rp.name`に渡す利用者向けのサービス表示名。必須。
-- `WEBAUTHN_ORIGINS`: 許可するHTTPS originのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。
+- `WEBAUTHN_ORIGINS`: 許可するoriginのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。公開環境ではHTTPSを必須とする。ローカル開発ではRP IDが `localhost` で、許可originに `http://localhost:8000` を明示した場合に限り、このHTTP originをCSRF検査とWebAuthn検証の両方で許可する。
 - `Accept-CH` response headerで`Sec-CH-UA-Full-Version-List`と`Sec-CH-UA-Platform-Version`を要求する。ブラウザーはhintを送らない場合がある。
 - 認証と登録の両方で`userVerification: required`を指定し、サーバーでもユーザー検証を必須とする。
 - credential作成時はdiscoverable credentialを必須にし、credentialのユーザー検証を要求する。
@@ -25,7 +25,7 @@ FastAPIでHTTP要求を受け、`asyncmy`の接続プールを介してMariaDB�
 - assertionの署名、challenge、origin、RP ID hash、user presence、user verification、credential IDの一致をサーバーで検証する。
 - assertionの認証器カウンターはDBの保存値と照合する。両方ゼロは許容し、いずれかが非ゼロの場合は増加を要求する。
 - ログイン時は許可credential一覧を空にする。credential IDでサーバー側の所有者を特定し、assertionの`userHandle`がその所有者のUUIDの16 byte表現と一致することを確認する。登録optionsでも同じ表現を使う。
-- ブラウザーから受け取る`clientDataJSON.origin`は設定済みHTTPS originと完全一致させ、`crossOrigin`が示すクロスオリジン埋め込みからのceremonyは拒否する。
+- ブラウザーから受け取る`clientDataJSON.origin`は設定済みの許可originと完全一致させ、`crossOrigin`が示すクロスオリジン埋め込みからのceremonyは拒否する。
 - 登録optionsは`residentKey: required`と`attestation: none`を指定する。discoverabilityはブラウザーと認証器の作成条件で要求する。サーバーは登録応答の検証情報を確認し、ブラウザー申告の拡張結果を信頼判定に使わない。attestationの署名を持つ形式はライブラリで検証し、認証器の機種を認可条件に使わない。
 - [WebAuthnのcredentialPublicKey](https://www.w3.org/TR/webauthn-3/#credentialpublickey)に従い、保存するCOSE鍵は鍵種別、アルゴリズム、公開鍵を表す必須パラメーターだけを含むものに限る。秘密鍵成分などの余分な項目を含む登録応答は拒否する。
 - RP ID変更は既存パスキーを使えなくする可能性があるため、運用上の破壊的変更として扱う。
@@ -78,7 +78,7 @@ challengeの消費とパスキー登録直前のセッション検証では、�
 
 ## ブラウザー攻撃への対策
 
-- cookie認証の状態変更操作には、SameSite属性と送信元のOrigin検査を組み合わせる。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`に明示したHTTPS originと完全一致する要求を許可する。送信先と異なるoriginも、許可一覧にあれば通す。
+- cookie認証の状態変更操作には、SameSite属性と送信元のOrigin検査を組み合わせる。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`に明示した許可originと完全一致する要求を許可する。送信先と異なるoriginも、許可一覧にあれば通す。
 - HTMLへ値を挿入するときは適切にエスケープする。CSP等のセキュリティヘッダーを設定する。
 - challengeをWebAuthn応答の検証前にDB上で消費し、ログイン・登録再送でリプレイできないようにする。
 - authentication、credential登録にレート制限を設ける。単一利用者であってもインターネット公開のため適用する。

@@ -40,7 +40,7 @@ Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各
 | `/`、`/passkeys`、`/sessions` | `require_page_session` | Cookieを消去し、303で `/login` に案内する |
 | 管理API | `require_session` | Cookieを消去し、401を返す |
 
-ログインを含むすべてのPOST・DELETEでは、セッション照会に先立って `require_allowed_origin` を適用する。`Origin` ヘッダーが1つで、`WEBAUTHN_ORIGINS` に列挙したHTTPS originのいずれかと完全一致することを要求する。検査に失敗した場合はCookieを変更せず403を返す。認証・登録の開始と完了には、本番のNginxで[送信元IPごとのレート制限](architecture.md#ログインパスキー登録試行のレート制限)も適用する。
+ログインを含むすべてのPOST・DELETEでは、セッション照会に先立って `require_allowed_origin` を適用する。`Origin` ヘッダーが1つで、`WEBAUTHN_ORIGINS` に列挙した[許可origin](architecture.md#webauthn設定)のいずれかと完全一致することを要求する。検査に失敗した場合はCookieを変更せず403を返す。認証・登録の開始と完了には、本番のNginxで[送信元IPごとのレート制限](architecture.md#ログインパスキー登録試行のレート制限)も適用する。
 
 セッション照会中のDBエラーではCookieを保持したまま500を返す。認証失敗の応答からcredentialの有無を区別できないようにする。エラー応答やログにはCookie値、challengeやWebAuthn応答の全文、DB接続情報、内部例外の詳細を含めない。
 
@@ -57,7 +57,7 @@ Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各
 
 ### WebAuthn検証
 
-認証と登録は共通の `PyWebAuthnAdapter` で、設定済みRP IDと許可されたHTTPS originを使って[WebAuthnの検証条件](architecture.md#webauthn設定)を適用する。[py_webauthn](https://github.com/duo-labs/py_webauthn) 固有の型はアダプター内で扱い、同期の応答解析・検証は `asyncio.to_thread()` で実行する。検証結果は `VerifiedAuthentication` または `VerifiedRegistration` に変換し、検証失敗時は `None` を返す。
+認証と登録は共通の `PyWebAuthnAdapter` で、設定済みRP IDと許可されたoriginを使って[WebAuthnの検証条件](architecture.md#webauthn設定)を適用する。[py_webauthn](https://github.com/duo-labs/py_webauthn) 固有の型はアダプター内で扱い、同期の応答解析・検証は `asyncio.to_thread()` で実行する。検証結果は `VerifiedAuthentication` または `VerifiedRegistration` に変換し、検証失敗時は `None` を返す。
 
 ### ログイン
 
