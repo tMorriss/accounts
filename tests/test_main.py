@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import logging
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -32,7 +33,6 @@ def set_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         'WEBAUTHN_RP_ID': 'localhost',
         'WEBAUTHN_RP_NAME': 'テスト用アカウント管理',
         'WEBAUTHN_ORIGINS': 'https://localhost',
-        'LOG_LEVEL': 'INFO',
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)
@@ -44,13 +44,20 @@ def main_module(monkeypatch: pytest.MonkeyPatch):
     return importlib.import_module('accounts.main')
 
 
-def test_application_provider_returns_configured_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(('level', 'expected'), [(None, logging.INFO), ('DEBUG', logging.DEBUG), ('ERROR', logging.ERROR)])
+def test_application_provider_returns_configured_settings(monkeypatch: pytest.MonkeyPatch, level, expected) -> None:
     set_environment(monkeypatch)
+    if level is None:
+        monkeypatch.delenv('LOG_LEVEL', raising=False)
+    else:
+        monkeypatch.setenv('LOG_LEVEL', level)
+    monkeypatch.setattr(logging.getLogger('accounts'), 'level', logging.NOTSET)
     settings = Settings()
 
     provider = ApplicationProvider(settings)
 
     assert provider.get_settings() is settings
+    assert logging.getLogger('accounts').getEffectiveLevel() == expected
 
 
 def test_create_app_uses_supplied_settings(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
@@ -71,6 +78,18 @@ def test_create_app_loads_settings_when_none_is_supplied(monkeypatch: pytest.Mon
 
     assert app.title == 'Personal Accounts'
     asyncio.run(app.state.dishka_container.close())
+
+
+def test_openapi_describes_session_cookie_on_all_protected_routes(main_module) -> None:
+    schema = main_module.app.openapi()
+    cookie = schema['components']['securitySchemes']['SessionCookie']
+    assert cookie == {'type': 'apiKey', 'in': 'cookie', 'name': SESSION_COOKIE_NAME}
+    for path, operations in schema['paths'].items():
+        for operation in operations.values():
+            if path in {'/login', '/api/authentication/options', '/api/authentication/verify'}:
+                assert 'security' not in operation
+            else:
+                assert operation['security'] == [{'SessionCookie': []}]
 
 
 def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
@@ -101,7 +120,7 @@ def test_app_resolves_services_and_keeps_pool_private(monkeypatch: pytest.Monkey
 def test_cleanup_runs_independently_of_http_response(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:
     pool = MagicMock(wait_closed=AsyncMock())
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock())
-    cursor = MagicMock(execute=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchall=AsyncMock(return_value=[]))
     pool.acquire.return_value.__aenter__.return_value = connection
     connection.cursor.return_value.__aenter__.return_value = cursor
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
@@ -110,7 +129,7 @@ def test_cleanup_runs_independently_of_http_response(monkeypatch: pytest.MonkeyP
     finish_cleanup = asyncio.Event()
 
     async def execute(query: str, params: tuple) -> None:
-        if 'DELETE FROM `session`' in query:
+        if 'SELECT `session_handle` FROM `session`' in query:
             cleanup_started.set()
             await finish_cleanup.wait()
 
@@ -146,7 +165,7 @@ def test_cleanup_runs_independently_of_http_response(monkeypatch: pytest.MonkeyP
     asyncio.run(exercise())
 
     operations = [entry.args[0].strip().split()[0] for entry in cursor.execute.await_args_list]
-    assert operations == ['INSERT', 'INSERT', 'INSERT', 'DELETE', 'DELETE']
+    assert operations == ['INSERT', 'INSERT', 'INSERT', 'SELECT', 'SELECT']
     assert connection.commit.await_count == 5
     pool.close.assert_called_once()
 
@@ -223,6 +242,7 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
 
             status, headers, body = await get('/login', [])
             assert status == 200
+            assert headers[b'accept-ch'] == b'Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform-Version'
             assert headers[b'content-type'].startswith(b'text/html')
             assert headers[b'cache-control'] == b'no-store'
             assert b"script-src 'self'" in headers[b'content-security-policy']

@@ -17,7 +17,17 @@ class MariaDBSessionRepository(SessionRepository):
 
     async def delete_expired(self, now: int) -> None:
         async with self._connection.cursor() as cursor:
-            await cursor.execute('DELETE FROM `session` WHERE `expires_at` <= %s', (now,))
+            # 有効なセッションを巻き込む範囲ロックを避け、削除時にも同じ期限条件を適用する。
+            await cursor.execute(
+                'SELECT `session_handle` FROM `session` WHERE `expires_at` <= %s ORDER BY `session_handle`',
+                (now,),
+            )
+            rows = await cursor.fetchall()
+            if rows:
+                await cursor.executemany(
+                    'DELETE FROM `session` WHERE `session_handle` = UNHEX(%s) AND `expires_at` <= %s',
+                    [(handle.hex(), now) for (handle,) in rows],
+                )
 
     async def insert(self, session: Session, metadata: SessionClientMetadata) -> None:
         async with self._connection.cursor() as cursor:

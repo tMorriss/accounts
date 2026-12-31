@@ -5,28 +5,29 @@
 ```text
 ブラウザー -- HTTPS --> ホスト側プロキシ（TLS終端）
                          └─ HTTP 127.0.0.1:8084 → Nginx（コンテナ内8080）
-                         ├─ /static/  → 公開用静的ファイルを直接配信
-                         └─ 画面・API → FastAPI -- async DB接続 --> MariaDB
+                            ├─ /static/<BUILD_TAG>/ → CSSとJavaScriptを直接配信
+                            └─ 画面・API → FastAPI -- async DB接続 --> MariaDB
 ```
 
 本番ではPodman上でアプリケーションとNginxを運用する。MariaDBは配布構成の外で管理し、プライベート経路で接続する。ホスト側プロキシがTLSを終端する。Nginxは画面・APIをPod内のループバック（`127.0.0.1:8000`）経由でFastAPIへ転送する。CSSやJavaScriptなどの公開用静的ファイルは、画面と同じHTTPS originの `/static/` からNginxが直接配信する。管理画面のHTMLと認証が必要なAPIはFastAPIでセッションを検証してから応答する。アプリコンテナやDBポートをインターネットへ直接公開しない。リバースプロキシ配下では信頼するproxy headerを限定し、クライアントが偽装した転送ヘッダーを無条件に採用しない。
 
-FastAPIを採用する。Pythonのasync対応を活用し、MariaDBアクセスはasync対応のデータアクセス層で実装する。WebAuthn検証を担うライブラリは、challenge検証、origin/RP ID検証、discoverable credential、同期/非同期性を確認して実装開始時に選定・バージョン固定する。
+FastAPIでHTTP要求を受け、`asyncmy`の接続プールを介してMariaDBへ非同期にアクセスする。WebAuthnの応答解析と検証には`py_webauthn`を使い、同期処理はワーカースレッドで実行する。依存バージョンは`uv.lock`で固定する。
 
 ## WebAuthn設定
 
 - `WEBAUTHN_RP_ID`: 公開ホスト名（例示値を設定ファイルに実値として置かない）。
 - `WEBAUTHN_RP_NAME`: 登録optionsの`rp.name`に渡す利用者向けのサービス表示名。必須。
-- `WEBAUTHN_ORIGINS`: 許可するHTTPS originのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。
+- `WEBAUTHN_ORIGINS`: 許可するoriginのカンマ区切り一覧。各originはscheme、hostname、必要時のportを含む完全一致値として明示する。公開環境ではHTTPSを必須とする。ローカル開発ではRP IDが `localhost` で、許可originに `http://localhost:8000` を明示した場合に限り、このHTTP originをCSRF検査とWebAuthn検証の両方で許可する。
 - `Accept-CH` response headerで`Sec-CH-UA-Full-Version-List`と`Sec-CH-UA-Platform-Version`を要求する。ブラウザーはhintを送らない場合がある。
-- `userVerification`: `required`を初期方針とする。
+- 認証と登録の両方で`userVerification: required`を指定し、サーバーでもユーザー検証を必須とする。
 - credential作成時はdiscoverable credentialを必須にし、credentialのユーザー検証を要求する。
 - WebAuthn ceremonyごとに暗号学的乱数challengeを生成し、MariaDBに保存する。challengeは全ceremonyで発行から1分で失効し、一回限り使用する。
 - assertionの署名、challenge、origin、RP ID hash、user presence、user verification、credential IDの一致をサーバーで検証する。
 - assertionの認証器カウンターはDBの保存値と照合する。両方ゼロは許容し、いずれかが非ゼロの場合は増加を要求する。
 - ログイン時は許可credential一覧を空にする。credential IDでサーバー側の所有者を特定し、assertionの`userHandle`がその所有者のUUIDの16 byte表現と一致することを確認する。登録optionsでも同じ表現を使う。
-- ブラウザーから受け取る`clientDataJSON.origin`は設定済みHTTPS originと完全一致させ、`crossOrigin`が示すクロスオリジン埋め込みからのceremonyは拒否する。
+- ブラウザーから受け取る`clientDataJSON.origin`は設定済みの許可originと完全一致させ、`crossOrigin`が示すクロスオリジン埋め込みからのceremonyは拒否する。
 - 登録optionsは`residentKey: required`と`attestation: none`を指定する。discoverabilityはブラウザーと認証器の作成条件で要求する。サーバーは登録応答の検証情報を確認し、ブラウザー申告の拡張結果を信頼判定に使わない。attestationの署名を持つ形式はライブラリで検証し、認証器の機種を認可条件に使わない。
+- [WebAuthnのcredentialPublicKey](https://www.w3.org/TR/webauthn-3/#credentialpublickey)に従い、保存するCOSE鍵は鍵種別、アルゴリズム、公開鍵を表す必須パラメーターだけを含むものに限る。秘密鍵成分などの余分な項目を含む登録応答は拒否する。
 - RP ID変更は既存パスキーを使えなくする可能性があるため、運用上の破壊的変更として扱う。
 
 ## ログイン・パスキー登録試行のレート制限
@@ -42,8 +43,8 @@ Nginxコンテナで、アプリへ転送する前に送信元IPごとに制限�
 1. ブラウザーが認証開始を要求する。
 2. サーバーがdiscoverable credential向けの認証optionsと一時challengeを作り、challenge rowをMariaDBへcommitしてからoptionsを返す。
 3. ブラウザーがnavigator.credentials.getを呼び、ユーザーがパスキーを選んでユーザー検証を行う。
-4. ブラウザーがassertionをサーバーへ返す。
-5. ブラウザーはoptions応答で受け取ったopaqueな`challenge_id`とWebAuthn応答を返す。サーバーはchallengeのceremony・期限・ユーザー/セッションの紐付けを確認し、challenge行の削除をcommitする。
+4. ブラウザーがoptions応答の`challenge_id`と取得したassertionをサーバーへ返す。
+5. サーバーは期限条件を満たすchallenge行をロックし、ceremonyとユーザー/セッションの紐付けを確認してから、行の削除をcommitする。
 6. 別のトランザクションでcredential IDに対応する行をロックし、その行の情報を使ってWebAuthn応答を検証する。成功時は同じトランザクションでcredentialの利用情報を更新し、新しいセッションを作成する。セッションIDはCSPRNGによる256 bit以上の値をbase64url表現し、DBにはSHA-256ハッシュを保存する。
 7. Cookieには平文のセッションIDだけを設定する。ユーザーID、credential ID、権限、期限などはCookieに含めない。
 
@@ -51,7 +52,9 @@ challengeはプロセス内に保持せず、専用の`challenge`テーブルに
 
 期限切れchallenge rowは、新しいchallengeの保存をcommitした後、別のトランザクションで削除する。発行に伴ってバックグラウンドで実行する。challenge完了処理でも期限を必ず検証するため、掃除がまだ行われていない期限切れrowを有効扱いしない。
 
-options応答にはランダムな`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではWebAuthn応答の検証前にDB行をロックし、期限・ceremony・ユーザー/セッションの紐付けを確認して削除をcommitする。同じchallengeへの並行要求のうち検証に進めるのは1件だけとなる。検証や後続のDB更新が失敗した場合は、新しいoptionsを取得して再試行する。
+options応答にはUUIDv7の`challenge_id`とWebAuthn challengeを含める。`challenge_id`は応答との対応付け用であり、認証資格情報として扱わない。完了APIではWebAuthn応答の検証前に期限条件を満たすDB行をロックし、ceremonyとユーザー/セッションの紐付けを確認して削除をcommitする。同じchallengeへの並行要求のうち検証に進めるのは1件だけとなる。検証や後続のDB更新が失敗した場合は、新しいoptionsを取得して再試行する。
+
+challengeの消費とパスキー登録直前のセッション検証では、ロック付きSQLの発行直前に取得したサーバー時刻で有効期間を判定する。ロックの待機中に期限に達した行も、判定時点で有効なら処理の対象となる。
 
 ## CLIによる初期登録・復旧
 
@@ -66,16 +69,16 @@ options応答にはランダムな`challenge_id`とWebAuthn challengeを含め�
 ## セッション管理
 
 - 各リクエストでCookie値をハッシュし、DBの有効なsession hashと照合する。
-- 無操作期限は設けず、絶対期限のみを発行から30日とする。`created_at`と`expires_at`をサーバー側で検証し、期限をクライアント値だけで判断しない。
+- 無操作期限は設けず、新規セッションの有効期限は発行から30日後とする。サーバーはDBに保存された `created_at` と `expires_at` に基づいてセッションの有効期間を判定する。
 - 認証成功後は必ず新しいsession IDを発行し、古い匿名challengeや既存sessionを認証済みとして昇格させない。
-- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで`expires_at <= now`のsession rowを削除する。`GET /api/sessions` で一覧の取得に成功した場合にも同じ削除を登録する。削除はバックグラウンドで実行し、CLIは終了前に登録済みの処理を待つ。定期処理は設けない。
+- 失効したsessionはCookieを消し、DB上で直ちに無効とする。新しいsessionの保存をcommitした後、別のトランザクションで[有効期限に達した行](database.md#期限切れ行の削除)を削除する。`GET /api/sessions` で一覧の取得に成功した場合にも同じ削除を登録する。削除はバックグラウンドで実行し、CLIは終了前に登録済みの処理を待つ。定期処理は設けない。
 - セッション管理画面で現在のCookie値やそのハッシュを表示しない。
 - 認証完了時にUser-Agent、受信したallowlist対象UA-CH、信頼できる接続情報から得た発行元IPをsession rowへスナップショット保存する。CLI発行sessionではこれらをNULLにする。UAとUA-CHは偽装可能なので認証判断には使わない。
 - セッション一覧には発行元IP、User-Agent、UA-CHを表示できる。値は未取得または解析不能の場合があり、利用者の正当性を証明する情報とはみなさない。
 
 ## ブラウザー攻撃への対策
 
-- cookie認証の状態変更操作には、SameSite属性と送信元のOrigin検査を組み合わせる。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`に明示したHTTPS originと完全一致する要求を許可する。送信先と異なるoriginも、許可一覧にあれば通す。
+- cookie認証の状態変更操作には、SameSite属性と送信元のOrigin検査を組み合わせる。`Origin`ヘッダーが一つあり、`WEBAUTHN_ORIGINS`に明示した許可originと完全一致する要求を許可する。送信先と異なるoriginも、許可一覧にあれば通す。
 - HTMLへ値を挿入するときは適切にエスケープする。CSP等のセキュリティヘッダーを設定する。
 - challengeをWebAuthn応答の検証前にDB上で消費し、ログイン・登録再送でリプレイできないようにする。
 - authentication、credential登録にレート制限を設ける。単一利用者であってもインターネット公開のため適用する。

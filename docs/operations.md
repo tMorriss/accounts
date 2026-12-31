@@ -5,14 +5,18 @@
 - インターネット公開のため、ホスト側プロキシでTLSを終端し、公開HTTPをHTTPSへリダイレクトする。Nginxコンテナから画面とAPIをFastAPIへ転送する。
 - WebAuthn RP IDは公開ホスト名、originはそのHTTPS originと一致させる。DNS、TLS証明書、originは事前に用意する。
 - PodmanではNginxとアプリケーションを実行する。アプリは管理外のMariaDBへプライベートネットワークで接続する。
-- 初期運用はアプリ1レプリカ。コンテナは非root実行、不要なLinux capability削除、read-only root filesystem等を可能な範囲で適用する。
+- アプリは1レプリカで運用する。両コンテナは非rootで実行し、Linux capabilityをすべて外す。特権昇格を禁止し、ルートファイルシステムを読み取り専用にする。Nginxの一時ファイルとPIDにはPodmanの書き込み可能な `/tmp` を使う。
 - DBの永続化とバックアップはMariaDBの管理側で行う。
 
 ## 本番の静的ファイル配信
 
-[Nginxの設定例](../deploy/nginx/nginx.conf)を使う。本番では画面と同じHTTPS originの `/static/` をNginxから直接配信する。アプリと同じリリースの `src/accounts/static/` の内容を、Nginxが読み取り専用で参照する公開ディレクトリに配置する。公開対象はブラウザーに配布するCSSやJavaScriptなどに限り、HTMLテンプレート、リポジトリ全体、設定、秘密情報を公開ディレクトリに含めない。
+[Nginxの配布設定](../deploy/nginx/nginx.conf)で、画面と同じHTTPS originの `/static/<BUILD_TAG>/` からCSSとJavaScriptを直接配信する。アプリのHTMLとNginxの配信ディレクトリにはビルド時に同じタグを埋め込む。JavaScriptモジュールは相対パスで同じタグの `api.js` を読み込む。両イメージは同時に更新する。
 
-公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、検証環境ではアプリを停止した状態でも同じファイルを取得できることを確認する。存在しない `/static/` 配下のファイルはNginxが404を返すことを確認する。管理画面への未認証アクセスはFastAPIから `/login` へ案内されることを確認する。
+[ビルド対象](../.containerignore)は、配布に必要なソース、テンプレート、認証器一覧、静的ファイル、依存定義、README、Nginx設定に限定する。HTMLテンプレートや設定を静的ファイルとして公開しない。秘密情報はビルドに渡さない。
+
+公開前に、公開用ファイルがCookieなしで適切な `Content-Type` 付きで取得でき、検証環境ではアプリを停止した状態でも同じファイルを取得できることを確認する。存在しない `/static/` 配下のファイルにはNginxが404を返す。管理画面への未認証アクセスはFastAPIから `/login` へ案内される。
+
+画面のContent Security Policy（CSP）はFastAPIが設定し、Nginxはフォームの送信先を同一originに制限する。CSPを重ねるとすべてのポリシーが同時に適用される。ホスト側プロキシを含む公開経路で、`/passkeys` だけが画像のデータURIを許可し、対応する認証器のアイコンが表示されることを確認する。
 
 ## ログイン・パスキー登録試行の制限と公開前確認
 
@@ -24,25 +28,28 @@
 
 ## 環境変数
 
-以下は設定名の仕様であり、値をリポジトリへ追加しない。開発用サンプルを作る場合もダミー値だけにする。
+公開環境ではHTTPSを必須とする。ローカル開発ではRP IDが `localhost` で、許可originに `http://localhost:8000` を明示した場合に限り、このHTTP originをCSRF検査とWebAuthn検証の両方で許可する。 [ローカル起動手順](../README.md#ローカル起動開発用)を参照。
+
+`COOKIE_DOMAIN` と `LOG_LEVEL` は省略できる。実際の設定値をリポジトリに含めない。
 
 | 変数 | 秘密 | 用途 |
 |---|---:|---|
 | `DATABASE_HOST` | いいえ | MariaDB hostname |
-| `DATABASE_PORT` | いいえ | MariaDB port |
+| `DATABASE_PORT` | いいえ | MariaDBのポート番号（1〜65535） |
 | `DATABASE_NAME` | いいえ | schema名 |
 | `DATABASE_USER` | いいえ | 接続ユーザー |
 | `DATABASE_PASSWORD` | はい | DB接続パスワード |
 | `WEBAUTHN_RP_ID` | いいえ | WebAuthn RP ID |
 | `WEBAUTHN_RP_NAME` | いいえ | 必須。パスキー登録時にブラウザーや認証器へ渡すサービス表示名。空文字や空白のみの値は使用不可 |
-| `WEBAUTHN_ORIGINS` | いいえ | WebAuthnと状態変更APIで許可するHTTPS originのカンマ区切り一覧。各originを完全一致で照合する |
-| `COOKIE_DOMAIN` | いいえ | 任意。未設定ならhost-only、設定時はCookieを共有するregistrable親ドメイン。Public Suffix不可 |
-| `SESSION_ABSOLUTE_TTL_SECONDS` | いいえ | 初期値2592000秒（30日） |
-| `LOG_LEVEL` | いいえ | ログレベル |
+| `WEBAUTHN_ORIGINS` | いいえ | WebAuthnと状態変更APIで許可するoriginのカンマ区切り一覧。各originを完全一致で照合する |
+| `COOKIE_DOMAIN` | いいえ | Cookieを共有する公開ホストまたは親ドメイン。未設定時はhost-only |
+| `LOG_LEVEL` | いいえ | `accounts` ロガーのレベル。通常は未指定（既定値 `INFO`）。調査時のみ上書きする。`DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL` のいずれか |
+
+新規セッションの絶対期限は [config.py](../src/accounts/config.py) の定数 `SESSION_ABSOLUTE_TTL_SECONDS` で30日（2,592,000秒）に固定する。旧版の同名の環境変数は読み込まない。アップデート時はJenkinsや手動の `app.env` から旧設定を削除する。既存セッションはDBに保存された `expires_at` に達すると失効する。
 
 実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、配布定義ではPodman secretからコンテナ起動時に環境変数へ注入する。アプリに渡す資格情報は専用DBユーザーのものに限る。サービス用OSアカウントやPodmanへのアクセスは管理者に限定する。
 
-アプリケーションは`WEBAUTHN_RP_ID`、`WEBAUTHN_ORIGINS`、`COOKIE_DOMAIN`のhost名や相互の整合性を検証しない。運用者が公開hostに合う値を設定し、`WEBAUTHN_ORIGINS`にはカンマ区切りで許可するHTTPS originを列挙する。`COOKIE_DOMAIN`にはPublic Suffixではないregistrable domainを指定する。`COOKIE_DOMAIN`未設定時はhost-only cookieを使う。
+運用者は `WEBAUTHN_RP_ID`、`WEBAUTHN_ORIGINS`、`COOKIE_DOMAIN` のホスト名と相互の整合性を確認する。Cookieは既定で発行元ホストだけに送られる。`COOKIE_DOMAIN` を設定するとサブドメインもCookieを受け取れるため、対象の全ホストを信頼できる場合に限り、公開ホストまたはその親ドメインを指定する。Public Suffixは使用しない。
 
 ## 初回セットアップ
 
@@ -60,7 +67,13 @@ NginxとFastAPIは `UserNS=nomap` の同じPodで動く。コンテナ内のUID/
 
 ### 外部MariaDBの準備
 
-DB管理者が、空の専用データベースとアプリ専用ユーザーを用意する。アプリ実行ホストからのプライベート経路に接続を限定し、管理者権限で [初期スキーマ](#db初期スキーマ) を一度だけ適用する。アプリユーザーには対象データベースの `SELECT`、`INSERT`、`UPDATE`、`DELETE` を付与する。接続経路は管理側で保護する。アプリは起動時にDDLを実行しない。
+DB管理者が、空の専用データベースとアプリ専用ユーザーを用意する。アプリ実行ホストからのプライベート経路に接続を限定し、管理者権限で [初期スキーマ](#db初期スキーマ) を一度だけ適用する。接続経路は管理側で保護する。アプリは起動時にDDLを実行しない。管理CLIとアプリで共有するDBユーザーの権限は次の範囲に絞る。
+
+| テーブル | 権限 |
+|---|---|
+| `user` | `SELECT`、`INSERT` |
+| `credential` | `SELECT`、`INSERT`、`UPDATE`、`DELETE` |
+| `session`、`challenge` | `SELECT`、`INSERT`、`DELETE` |
 
 ### イメージと設定
 
@@ -82,10 +95,11 @@ Jenkinsからデプロイする場合は、[フリースタイル・プロジェ
 
 RP IDには公開ホスト名だけを、originにはHTTPSのschemeとホスト（標準外ならportも）を指定し、末尾のスラッシュは付けない。親ドメインでCookieを共有する場合だけ `COOKIE_DOMAIN` を設定する。RP IDの変更は既存パスキーに影響する。
 
-公開ホスト名の振り分けと検証はホスト側プロキシのVirtualHostで行う。TLS証明書とHSTSもホスト側で管理する。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
+公開ホスト名の振り分けと検証はホスト側プロキシのVirtualHostで行い、未設定のホスト名は拒否する。TLS証明書とHSTSもホスト側で管理する。プロキシのログやリクエストのトレースにCookie、クエリ文字列、本文を残さない。ホスト側がNginxの場合は、TLSを終端する公開サーバーの `location /` を次のように設定する。
 
 ```nginx
 location / {
+    access_log off;
     proxy_pass http://127.0.0.1:8084;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $remote_addr;
@@ -96,7 +110,7 @@ location / {
 
 ```sh
 systemctl --user daemon-reload
-systemctl --user start accounts-nginx.service
+systemctl --user start accounts-app.service accounts-nginx.service
 podman exec accounts-nginx nginx -t
 podman exec accounts-app accounts status
 ```
@@ -121,22 +135,13 @@ SOURCE database/initial_schema.sql;
 
 スキーマ適用版の自動記録や自動downgradeは行わない。将来、稼働中databaseのスキーマを変更するときは、適用SQL、バックアップ、復旧手順を明記し、対象databaseと影響を確認して手動適用する。
 
-## 運用コマンドの要件
-
-実装CLIは少なくとも以下を提供する。
-
-- user作成（username指定、複数作成可能）
-- 通常session発行（WebAuthnを迂回する管理機能。session IDは一度だけ表示し、発行者を監査記録）
-- 状態表示（秘密値を表示しない）
-- 必要なら管理者による全session失効
-
-破壊的操作は対象userと操作を明示し、dry-runまたは確認手順を設ける。CLIがsession IDをファイルへ保存しない。
-
 ## 期限切れデータ処理
 
 - 期限切れsession rowは、新しいsessionの発行時と`GET /api/sessions` の一覧取得に成功したときに削除を登録する。期限切れchallenge rowは新しいchallengeの発行時に削除を登録する。別途のバッチやMariaDB Event Schedulerは使わない。
 
 ## 管理CLI
+
+管理CLIのコマンドは `status`、`create-user`、`issue-session` の3つ。セッションの個別・全件失効は対象ユーザーでログインし、`/sessions` から行う。
 
 DB初期化と必須設定を済ませ、サービス用アカウントから次を実行する。開発環境では `podman exec accounts-app accounts` を `uv run --locked accounts` に置き換えられる。
 
@@ -146,7 +151,7 @@ podman exec accounts-app accounts create-user owner
 podman exec accounts-app accounts status
 ```
 
-`owner`は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。同名かどうかはDBの照合順序と一意制約で判定する。別の名前で繰り返し作成できる。`status`は全ユーザーのUUIDと名前を表示する。
+`owner` は任意のユーザー名に置き換える。空白だけの名前は使えない。表示可能な100文字以内の名前を正規化せず保存する。DBの照合順序と一意制約により同名と判定された場合は作成に失敗する。別の名前で繰り返し作成できる。`status` は全ユーザーのUUIDと名前を表示する。
 
 初回登録または全credentialを失った際の復旧では、`USER_UUID`を`status`で確認した対象者のUUIDに置き換え、記録されない端末で次を実行する。
 
@@ -178,7 +183,12 @@ Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブラ
 `DATABASE_PASSWORD` はJenkins CredentialsのSecret textとしてビルド環境にバインドする。他の設定はJenkinsの環境変数として渡す。
 
 - 必須のDB設定は `DATABASE_HOST`、`DATABASE_PORT`、`DATABASE_NAME`、`DATABASE_USER`、`DATABASE_PASSWORD`。
-- 必須のWebAuthn・ログ設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`、`LOG_LEVEL`。
-- 任意の設定は `SESSION_ABSOLUTE_TTL_SECONDS` と `COOKIE_DOMAIN`。TTLを省略した場合は2592000秒を登録し、Cookie Domainを省略した場合はhost-only Cookieを使う。
+- 必須のWebAuthn設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`。
+- 任意の設定は `COOKIE_DOMAIN`。省略した場合はhost-only Cookieを使う。
 
-ジョブはQuadletを `~/.config/containers/systemd/accounts/` に配置する。旧配置からの再デプロイ時は、親ディレクトリにある同名のAccountsユニットを削除する。通常設定をサービス用アカウントの `~/.config/containers/systemd/accounts/app.env` に書き出し、`DATABASE_PASSWORD` だけをPodman secretに登録する。Jenkinsの `BUILD_TAG` はJenkins実行ホストのローカル年月日（ホストがJSTなら日本時間）、コミットSHAの先頭7文字、ジョブのビルド番号をハイフンで連結する。同じ `BUILD_TAG` をFastAPIとNginxのイメージタグと静的ファイルのURLに使い、`--pull=newer` でベースイメージの更新を確認してビルドし、デプロイ後に起動とDB接続を確認する。失敗した場合はジョブをエラーで終了する。
+[デプロイスクリプト](../deploy/jenkins.sh)は、前回と異なるコミットのメッセージに `[skip ci]` が含まれる場合にデプロイを省略する。初回ビルドと同一コミットの再ビルドは通常どおり実行する。
+
+1. 実行ホストのローカル年月日、コミットSHAの先頭7文字、ビルド番号をハイフンで連結して `BUILD_TAG` を生成する。両イメージを `--pull=newer` でビルドし、Nginxの設定を検証する。
+2. 通常設定を `~/.config/containers/systemd/accounts/app.env` に権限0600で書き出す。`DATABASE_PASSWORD` は子プロセスの環境変数から外し、標準入力でPodman secretに登録する。
+3. 既存サービスを停止し、Quadletを `~/.config/containers/systemd/accounts/` に配置する。旧配置からの再デプロイ時は、親ディレクトリにある同名のAccountsユニットを削除する。
+4. 両サービスを起動し、Nginxのサービスが稼働していること、管理CLIがDBに接続できることを確認する。確認に失敗するとジョブはエラーで終了する。自動で旧版には戻らないため、復旧が必要な場合は動作確認済みのコミットと対応する設定で再デプロイする。

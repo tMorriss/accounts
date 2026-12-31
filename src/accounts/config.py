@@ -1,9 +1,16 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+SESSION_ABSOLUTE_TTL_SECONDS: Final = 30 * 24 * 60 * 60
+
+
+def allowed_origins(rp_id: str, origins: list[str]) -> list[str]:
+    """公開環境はHTTPSに限定し、開発用のlocalhostだけHTTPを許可する。"""
+    return [origin for origin in origins if origin.startswith('https://') or (rp_id == 'localhost' and origin == 'http://localhost:8000')]
 
 
 class Settings(BaseSettings):
@@ -26,12 +33,8 @@ class Settings(BaseSettings):
         min_length=1,
     )
     cookie_domain: str | None = Field(default=None, validation_alias='COOKIE_DOMAIN')
-    session_absolute_ttl_seconds: int = Field(
-        default=2_592_000,
-        validation_alias='SESSION_ABSOLUTE_TTL_SECONDS',
-        gt=0,
-    )
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] = Field(
+        default='INFO',
         validation_alias='LOG_LEVEL',
     )
 
@@ -41,6 +44,11 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(',') if origin.strip()]
         return value
+
+    @field_validator('webauthn_origins')
+    @classmethod
+    def filter_webauthn_origins(cls, origins: list[str], info: ValidationInfo) -> list[str]:
+        return allowed_origins(info.data.get('webauthn_rp_id', ''), origins)
 
 
 def load_settings() -> Settings:

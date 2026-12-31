@@ -11,8 +11,9 @@ from uuid import UUID
 
 import pytest
 from cbor2 import dumps as cbor
+from cbor2 import loads as decode_cbor
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from accounts.application.ports import ChallengeRepository
 from accounts.application.services import challenges
@@ -143,7 +144,7 @@ def setup(monkeypatch):
     repository.find_active_for_update.side_effect = find_active_for_update
     repository.delete.side_effect = delete
     challenge_service = ChallengeService(transaction, cleanups.append)
-    adapter = PyWebAuthnAdapter(RP_ID, [f'http://{RP_ID}', ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
+    adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN, f'{ORIGIN}:444'], rp_name='Test Accounts')
     return WebAuthnService(challenge_service, adapter), rows, cleanups, events, now
 
 
@@ -272,6 +273,32 @@ def test_failed_registration_consumes_challenge(setup, public_key, change):
         assert options.challenge_id not in rows
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('extra_label', [-4, 2])
+def test_registration_rejects_unexpected_key_parameters(setup, public_key, extra_label):
+    service, rows, _, _, _ = setup
+    key = cbor({**decode_cbor(public_key), extra_label: b'unexpected'})
+
+    async def exercise():
+        options = await service.registration_options(session=SESSION, username='owner')
+        response = attestation(key, decode(options.public_key['challenge']))
+        assert await service.verify_registration(options.challenge_id, response, session=SESSION) is None
+        assert options.challenge_id not in rows
+
+    asyncio.run(exercise())
+
+
+def test_registration_accepts_public_okp_and_rsa_parameters():
+    adapter = PyWebAuthnAdapter(RP_ID, [ORIGIN], rp_name='Test Accounts')
+    okp = ed25519.Ed25519PrivateKey.generate().public_key()
+    rsa_numbers = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key().public_numbers()
+    for key in (
+        cbor({1: 1, 3: -8, -1: 6, -2: okp.public_bytes_raw()}),
+        cbor({1: 3, 3: -257, -1: rsa_numbers.n.to_bytes(256), -2: rsa_numbers.e.to_bytes(3)}),
+    ):
+        result = asyncio.run(adapter.verify_registration(attestation(key, b'nonce'), b'nonce'))
+        assert result.public_key == key
 
 
 def test_mismatched_or_expired_challenge_cannot_be_consumed(setup, public_key):

@@ -18,23 +18,25 @@
 - [アーキテクチャとセキュリティ](docs/architecture.md)
 - [アプリケーションコード設計](docs/application-architecture.md)
 - [データベース](docs/database.md)
-- [API概要](docs/api.md)
+- [API・画面仕様](docs/api.md)
+- [画面例](docs/screenshots.md)
 - [運用・デプロイ](docs/operations.md)
 - [コーディングエージェント向け指示](AGENTS.md)
 
-## 現在の状態
+## 利用の流れ
 
-PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定読込を追加した。PR 02で初期DBスキーマSQLを追加し、PR 03で構成検証とsession ID/Cookieの基礎を追加した。PR 04でasyncmyを使うMariaDB接続poolを追加し、PR 05でsessionの発行・認可・失効と、HTTPの共通認証・CSRF依存を追加した。実装計画のPR 05で[管理CLI](docs/operations.md#管理cli)、PR 06でchallengeの永続化と一回消費、PR 07でWebAuthn認証・登録のoptions生成とサーバー検証を追加した。PR 08でパスキーログインAPI、PR 09で[パスキー登録API](docs/api.md#パスキー登録)、PR 10でセッション認証付きの管理画面の骨格を追加した。計画PR 11で[パスキー一覧・削除API](docs/api.md#パスキー一覧削除)を追加した。
-
-計画PR 12で `/login` からのパスキーログインを追加した。ログイン後のトップページ（`/`）から、パスキー一覧・追加・削除を行う `/passkeys` と、セッション管理の `/sessions` に移動できる。計画PR 13で[セッション一覧・失効・ログアウトAPI](docs/api.md#セッション一覧失効ログアウト)を追加した。計画PR 14で `/sessions` に有効なセッションの一覧、個別・全件失効、ログアウトの操作を追加した。
+1. 管理者が[管理CLI](docs/operations.md#管理cli)でユーザーを作成し、初回登録用に通常のセッションを発行する。対象ホストにCookieを設定して `/passkeys` で最初のパスキーを登録し、`/sessions` からログアウトする。
+2. `/login` で「ログイン」を押す。認証後、トップページ（`/`）から各管理画面へ移動する。
+3. `/passkeys` でパスキーを一覧表示・追加・削除する。最後の1件は削除できない。すべてのパスキーを失った場合は管理CLIでセッションを発行して復旧する。
+4. `/sessions` で有効なセッションと発行時の端末情報を確認し、個別失効・全件失効・ログアウトを行う。
 
 ## 本番デプロイ
 
-計画PR 15で、FastAPIとNginxのrootless Podman用Quadlet、外部MariaDBへの接続手順を追加した。初回起動、DB初期化、パスキー登録、復旧は[運用・デプロイ](docs/operations.md)を参照する。
+ホスト側プロキシでTLSを終端し、FastAPIとNginxをrootless Podmanの同じPodで動かす。外部のMariaDBにはプライベート経路で接続する。Quadletの配置、初回起動、DB初期化、パスキー登録、復旧は[運用・デプロイ](docs/operations.md)を参照する。
 
 ## ローカル起動（開発用）
 
-開発時はFastAPIが `/static/` を配信する。
+開発時はFastAPIが `/static/` を配信する。Nginxの試行制限は適用されないため、開発サーバーはループバックだけで待ち受ける。
 
 Python 3.15以上とuv 0.14系を用意する。CIとコンテナビルドではuv 0.14.0を使用する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
 
@@ -42,19 +44,19 @@ Python 3.15以上とuv 0.14系を用意する。CIとコンテナビルドでは
 uv sync --locked
 ```
 
-アプリは起動時に必須環境変数を検査し、MariaDBに接続する。[DB初期化](#db初期化)を済ませ、以下の例を開発用DBに合わせて設定する。`DATABASE_PASSWORD`には開発環境だけで使う値を設定する。
+アプリは起動時に[必須環境変数](docs/operations.md#環境変数)を検査し、MariaDBに接続する。[DB初期化](#db初期化)を済ませ、開発用DBに接続する。以下はPowerShell 7.1以降の例。起動後はChromiumで `http://localhost:8000/login` を開く。開発証明書やプロキシは不要。WebAuthnのRP IDと一致するよう、URLには `localhost` を使う。Cookieはポート間で共有されるため、開発専用のブラウザープロファイルを推奨する。
 
 ```powershell
 $env:DATABASE_HOST = 'localhost'
 $env:DATABASE_PORT = '3306'
 $env:DATABASE_NAME = 'accounts'
 $env:DATABASE_USER = 'accounts'
-$env:DATABASE_PASSWORD = 'development-only'
+$env:DATABASE_PASSWORD = Read-Host '開発用DBのパスワード' -MaskInput
 $env:WEBAUTHN_RP_ID = 'localhost'
 $env:WEBAUTHN_RP_NAME = 'Accounts (development)'
-$env:WEBAUTHN_ORIGINS = 'https://localhost,https://accounts.localhost'
-$env:LOG_LEVEL = 'INFO'
-uv run --locked uvicorn accounts.main:app --app-dir src --reload
+$env:WEBAUTHN_ORIGINS = 'http://localhost:8000'
+Remove-Item Env:COOKIE_DOMAIN -ErrorAction SilentlyContinue
+uv run --locked uvicorn accounts.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 ```
 
 不足・不正な設定がある場合は変数名だけを表示する。設定値や環境変数の一覧はログへ出さない。実運用では`DATABASE_PASSWORD`をsecret注入機構から渡す。
@@ -65,8 +67,8 @@ uv run --locked uvicorn accounts.main:app --app-dir src --reload
 
 ```powershell
 uv sync --locked --group lint
-uv run --locked ruff check .
-uv run --locked ruff format --check .
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
 ```
 
 ## UT
@@ -75,13 +77,15 @@ UTはpytestで実行し、`accounts`全体の分岐カバレッジ100%を必須�
 
 ```powershell
 uv sync --locked --group test
-uv run --locked pytest
+uv run --no-sync pytest
 ```
+
+GitHub Actionsの`CI` workflowはpull requestと手動実行でRuffとUTを実行し、`accounts`の分岐カバレッジ100%を確認する。
+
+## 依存関係の更新
 
 依存範囲を変更したとき、または依存を意図的に更新するときは`uv lock`（全依存の更新は`uv lock --upgrade`）で`uv.lock`を更新し、差分を確認する。
 
 ## DB初期化
 
 4テーブルの初期DDLは[database/initial_schema.sql](database/initial_schema.sql)、適用手順は[運用・デプロイ](docs/operations.md#db初期スキーマ)を参照する。
-
-GitHub Actionsの`CI` workflowはpull requestと手動実行でRuffとUTを実行し、`accounts`の分岐カバレッジ100%を確認する。

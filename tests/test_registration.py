@@ -34,7 +34,7 @@ def endpoint(monkeypatch):
         monkeypatch.setattr(module, 'time', lambda: 100)
     pool = MagicMock(wait_closed=AsyncMock())
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock())
-    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock(), fetchall=AsyncMock(return_value=[]))
     pool.acquire.return_value.__aenter__.return_value = connection
     connection.cursor.return_value.__aenter__.return_value = cursor
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
@@ -118,7 +118,7 @@ def test_challenge_id_must_be_a_json_string(endpoint):
         'rollback',
     ],
 )
-def test_registration(endpoint, public_key, case, monkeypatch):
+def test_registration(endpoint, public_key, case):
     app, post, cursor, connection = endpoint
 
     async def exercise():

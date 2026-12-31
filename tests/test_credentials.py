@@ -124,9 +124,11 @@ def test_delete_requires_session_and_origin(endpoint):
     async def exercise():
         async with app.router.lifespan_context(app):
             assert (await request('DELETE', '/-_8', authenticated=False, origin=ORIGIN))[0] == 401
-            assert (await request('DELETE', '/-_8'))[0] == 403
-            assert (await request('DELETE', '/-_8', origin='https://other.example'))[0] == 403
-            cursor.fetchall.assert_not_awaited()
+            for authenticated in (True, False):
+                for origin in (None, 'https://other.example'):
+                    status, headers, _ = await request('DELETE', '/-_8', authenticated=authenticated, origin=origin)
+                    assert status == 403 and b'set-cookie' not in headers
+            cursor.execute.assert_not_awaited()
 
     asyncio.run(exercise())
 

@@ -33,7 +33,6 @@ def web_app():
         # HTTPとnullが誤って設定に含まれていても拒否することを確認する。
         WEBAUTHN_ORIGINS=['https://accounts.example.test', 'https://other.example.test', 'http://accounts.example.test', 'null'],
         COOKIE_DOMAIN='example.test',
-        LOG_LEVEL='INFO',
     )
     service = AsyncMock(spec=SessionService)
     provider = Provider(scope=Scope.APP)

@@ -24,7 +24,7 @@ def persistence(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(sessions, 'time', lambda: NOW)
     pool = MagicMock()
     connection = MagicMock(begin=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock())
-    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock())
+    cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock(), fetchall=AsyncMock(return_value=[]), executemany=AsyncMock())
     pool.acquire.return_value.__aenter__.return_value = connection
     connection.cursor.return_value.__aenter__.return_value = cursor
     database = Database(pool)
@@ -43,7 +43,11 @@ def test_issue_commits_digest_before_cleanup(persistence, packed_address: bytes 
     digest = issued.session_id.hash()
 
     insert, cleanup = cursor.execute.await_args_list
-    assert cleanup.args == ('DELETE FROM `session` WHERE `expires_at` <= %s', (NOW,))
+    assert cleanup.args == (
+        'SELECT `session_handle` FROM `session` WHERE `expires_at` <= %s ORDER BY `session_handle`',
+        (NOW,),
+    )
+    cursor.executemany.assert_not_awaited()
     assert 'INSERT INTO `session`' in insert.args[0]
     assert insert.args[1] == (
         issued.session.session_handle.hex,
@@ -99,8 +103,12 @@ def test_issue_defers_cleanup_until_background_task_runs(persistence) -> None:
     cursor.execute.assert_awaited_once()
     assert 'INSERT INTO `session`' in cursor.execute.await_args.args[0]
 
+    cursor.fetchall.return_value = [(USER_ID.bytes,), (HANDLE.bytes,)]
     asyncio.run(tasks())
-    cursor.execute.assert_awaited_with('DELETE FROM `session` WHERE `expires_at` <= %s', (NOW,))
+    cursor.executemany.assert_awaited_once_with(
+        'DELETE FROM `session` WHERE `session_handle` = UNHEX(%s) AND `expires_at` <= %s',
+        [(USER_ID.hex, NOW), (HANDLE.hex, NOW)],
+    )
     assert connection.commit.await_count == 2
 
 
@@ -133,6 +141,21 @@ def test_authenticate_reads_only_sessions_active_at_the_current_time(persistence
         assert session == Session(HANDLE, USER_ID, session_id_hash, NOW, NOW + TTL)
     else:
         assert session is None
+
+
+@pytest.mark.parametrize(('age', 'lifetime'), [(TTL + 1, TTL * 2), (30, 60)])
+def test_preexisting_sessions_keep_their_stored_expiry(persistence, age: int, lifetime: int) -> None:
+    service, _, cursor, _ = persistence
+    created_at = NOW - age
+    expires_at = created_at + lifetime
+    cursor.fetchone.return_value = (HANDLE.bytes, USER_ID.bytes, created_at, expires_at)
+    cursor.fetchall.return_value = [(HANDLE.bytes, created_at, expires_at, *(None,) * 8)]
+
+    session = asyncio.run(service.authenticate(SessionId.generate()))
+    (summary,) = asyncio.run(service.list_active(USER_ID))
+
+    assert session is not None
+    assert session.expires_at == summary.expires_at == expires_at
 
 
 @pytest.mark.parametrize('deleted', [0, 1])

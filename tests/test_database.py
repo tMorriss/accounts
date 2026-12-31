@@ -22,7 +22,6 @@ def make_settings() -> Settings:
         WEBAUTHN_RP_ID='localhost',
         WEBAUTHN_RP_NAME='Test Accounts',
         WEBAUTHN_ORIGINS=['https://localhost'],
-        LOG_LEVEL='INFO',
     )
 
 

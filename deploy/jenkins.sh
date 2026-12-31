@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set +x
 set -euo pipefail
+# DBパスワードはシェル内に留め、ビルド等の子プロセスには引き継がせない。
+export -n DATABASE_PASSWORD
 
 # 新しいコミットに [skip ci] が含まれていればデプロイを省略する。
 cd "$(git rev-parse --show-toplevel)"
@@ -19,7 +21,7 @@ if [[ ! ${BUILD_NUMBER:-} =~ ^[0-9]+$ ]]; then
 fi
 settings=(
   DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USER
-  WEBAUTHN_RP_ID WEBAUTHN_RP_NAME WEBAUTHN_ORIGINS LOG_LEVEL
+  WEBAUTHN_RP_ID WEBAUTHN_RP_NAME WEBAUTHN_ORIGINS
 )
 for setting in "${settings[@]}" DATABASE_PASSWORD; do
   if [[ -z "${!setting:-}" ]]; then
@@ -27,8 +29,6 @@ for setting in "${settings[@]}" DATABASE_PASSWORD; do
     exit 1
   fi
 done
-SESSION_ABSOLUTE_TTL_SECONDS="${SESSION_ABSOLUTE_TTL_SECONDS:-2592000}"
-settings+=(SESSION_ABSOLUTE_TTL_SECONDS)
 if [[ -n "${COOKIE_DOMAIN:-}" ]]; then
   settings+=(COOKIE_DOMAIN)
 fi
@@ -75,6 +75,7 @@ for setting in "${settings[@]}"; do
 done > "$env_file"
 
 printf '%s' "$DATABASE_PASSWORD" | podman secret create --replace accounts-database-password - >/dev/null
+unset DATABASE_PASSWORD
 mv -f -- "$env_file" "$unit_dir/app.env"
 
 # 既存サービスを停止してQuadletユニットを配置する。
@@ -98,7 +99,7 @@ echo '[INFO] サービスを起動します。'
 systemctl --user daemon-reload
 systemctl --user start "${services[@]}"
 
-# Nginxの起動とFastAPIからのDB接続を確認する。
+# Nginxの起動と管理CLIからのDB接続を確認する。
 echo '[INFO] 起動を確認します。'
 for ((attempt = 1; attempt <= 15; attempt++)); do
   if systemctl --user is-active --quiet accounts-nginx.service &&
