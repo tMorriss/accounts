@@ -33,7 +33,7 @@ packages = ["src/accounts"]
 
 [tool.uv]
 package = true
-required-version = ">=0.13.13,<0.14.0"
+required-version = ">=0.14.0,<0.15.0"
 
 [tool.ruff]
 line-length = 140

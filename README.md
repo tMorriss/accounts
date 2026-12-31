@@ -36,7 +36,7 @@ PR 01でFastAPIの最小起動入口、Dishkaのasync container、環境設定�
 
 開発時はFastAPIが `/static/` を配信する。
 
-Python 3.15以上と、`pyproject.toml`の`required-version`を満たすuvを用意する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
+Python 3.15以上とuv 0.14系を用意する。CIとコンテナビルドではuv 0.14.0を使用する。リポジトリのルートでlockfileに記録された依存関係をインストールする。
 
 ```powershell
 uv sync --locked
