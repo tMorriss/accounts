@@ -201,8 +201,7 @@ def test_registration(endpoint, public_key, case):
                 assert '`expires_at` > %s' in session_lock
                 query_params = {query: params for query, params in calls}
                 assert query_params[challenge_lock][1:] == (100, 100)
-                assert 'AND `created_at` > %s' in session_lock
-                assert query_params[session_lock][1:] == (100, 100, 100 - 2_592_000)
+                assert query_params[session_lock][1:] == (100, 100)
             elif case == 'rollback':
                 assert status == 500 and data == b''
                 connection.rollback.assert_awaited_once()

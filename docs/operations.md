@@ -43,7 +43,7 @@
 | `COOKIE_DOMAIN` | いいえ | Cookieを共有する公開ホストまたは親ドメイン。未設定時はhost-only |
 | `LOG_LEVEL` | いいえ | `accounts` ロガーのレベル。`DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL` のいずれか |
 
-セッションの絶対期限は [config.py](../src/accounts/config.py) の定数 `SESSION_ABSOLUTE_TTL_SECONDS` で30日（2,592,000秒）に固定する。旧版の同名の環境変数は読み込まない。アップデート時はJenkinsや手動の `app.env` から旧設定を削除する。既存セッションはDBの有効期限と発行から30日後の早い方で失効する。
+新規セッションの絶対期限は [config.py](../src/accounts/config.py) の定数 `SESSION_ABSOLUTE_TTL_SECONDS` で30日（2,592,000秒）に固定する。旧版の同名の環境変数は読み込まない。アップデート時はJenkinsや手動の `app.env` から旧設定を削除する。既存セッションはDBに保存された `expires_at` に達すると失効する。
 
 実際の秘密値はデプロイ環境の環境変数/secret注入機構で渡す。`.env`、Podman compose定義、Containerfile、CIログ、イメージへ実値をコミットしない。環境変数はプロセス情報や診断出力に露出し得るため、配布定義ではPodman secretからコンテナ起動時に環境変数へ注入する。アプリに渡す資格情報は専用DBユーザーのものに限る。サービス用OSアカウントやPodmanへのアクセスは管理者に限定する。
 

@@ -72,7 +72,7 @@ Web画面と同一originでJSON APIを提供する。FastAPIが生成するOpenA
 - `__Secure-auth` CookieにはCSPRNGが生成したsession IDだけを格納する。
 - `Secure; HttpOnly; SameSite=Lax; Path=/`を必須とする。`COOKIE_DOMAIN`設定時はその値をDomain属性に設定する。
 - Cookie名は`__Secure-`接頭辞を使う。`__Host-`はDomain属性を許さないため使用しない。
-- CookieのMax-Ageは発行から30日の絶対期限までの残り秒数とする。サーバーでも期限を検証し、操作による延長は行わない。既存セッションの判定と一覧の `expires_at` には、DBの期限と発行から30日後の早い方を使う。
+- CookieのMax-Ageは発行から30日の絶対期限までの残り秒数とする。サーバーでも期限を検証し、操作による延長は行わない。セッションの期限判定と一覧の `expires_at` には、DBに保存された期限を使う。
 - 認証失敗・期限切れ・ログアウト時には同じ属性でCookieを消去する。
 
 ## エラー

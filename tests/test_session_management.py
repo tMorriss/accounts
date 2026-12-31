@@ -109,8 +109,7 @@ def test_list_sessions(endpoint, monkeypatch):
             assert 'session_id_hash' not in query
             assert 'WHERE `user_id` = UNHEX(%s) AND `created_at` <= %s AND `expires_at` > %s' in query
             assert 'ORDER BY `created_at`, `session_handle`' in query
-            assert 'AND `created_at` > %s' in query
-            assert params == (USER_ID.hex, NOW, NOW, NOW - 2_592_000)
+            assert params == (USER_ID.hex, NOW, NOW)
 
             cursor.fetchall.return_value = []
             assert (await request('GET'))[::2] == (200, b'[]')

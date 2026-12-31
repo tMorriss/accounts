@@ -32,7 +32,7 @@ Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各
 
 ## HTTP認証と認可
 
-`resolve_session` は保護対象へのリクエストごとに `__Secure-auth` から `SessionId` を復元する。受け付ける値は32バイトをパディングなしのBase64URLで表した正規形式の43文字に限る。`SessionService.authenticate()` は元の32バイトのSHA-256ハッシュとサーバー時刻でDBを検索し、`created_at <= now < expires_at` を満たすセッションからユーザーを特定する。有効期限はアクセスで延長しない。新規発行には `config.py` の定数 `SESSION_ABSOLUTE_TTL_SECONDS` を使う。旧設定で発行済みのセッションにも[30日の上限](database.md#session)を適用する。
+`resolve_session` は保護対象へのリクエストごとに `__Secure-auth` から `SessionId` を復元する。受け付ける値は32バイトをパディングなしのBase64URLで表した正規形式の43文字に限る。`SessionService.authenticate()` は元の32バイトのSHA-256ハッシュとサーバー時刻でDBを検索し、`created_at <= now < expires_at` を満たすセッションからユーザーを特定する。有効期限はアクセスで延長しない。新規発行には `config.py` の定数 `SESSION_ABSOLUTE_TTL_SECONDS` を使う。旧設定で発行済みのセッションにも[DBに保存済みの期限](database.md#session)を使う。
 
 | 対象 | 認証処理 | セッションが無効な場合 |
 |---|---|---|
