@@ -21,7 +21,6 @@ def db(monkeypatch):
         WEBAUTHN_RP_ID='localhost',
         WEBAUTHN_RP_NAME='Test Accounts',
         WEBAUTHN_ORIGINS='https://localhost',
-        LOG_LEVEL='INFO',
     ).items():
         monkeypatch.setenv(key, value)
     cursor = MagicMock(execute=AsyncMock(), fetchone=AsyncMock(return_value=(1,)), fetchall=AsyncMock(return_value=[]))

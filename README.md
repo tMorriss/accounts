@@ -56,7 +56,6 @@ $env:WEBAUTHN_RP_ID = 'localhost'
 $env:WEBAUTHN_RP_NAME = 'Accounts (development)'
 $env:WEBAUTHN_ORIGINS = 'http://localhost:8000'
 Remove-Item Env:COOKIE_DOMAIN -ErrorAction SilentlyContinue
-$env:LOG_LEVEL = 'INFO'
 uv run --locked uvicorn accounts.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 ```
 

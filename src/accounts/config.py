@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     )
     cookie_domain: str | None = Field(default=None, validation_alias='COOKIE_DOMAIN')
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] = Field(
+        default='INFO',
         validation_alias='LOG_LEVEL',
     )
 

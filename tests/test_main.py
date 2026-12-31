@@ -33,7 +33,6 @@ def set_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         'WEBAUTHN_RP_ID': 'localhost',
         'WEBAUTHN_RP_NAME': 'テスト用アカウント管理',
         'WEBAUTHN_ORIGINS': 'https://localhost',
-        'LOG_LEVEL': 'INFO',
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)
@@ -45,16 +44,20 @@ def main_module(monkeypatch: pytest.MonkeyPatch):
     return importlib.import_module('accounts.main')
 
 
-def test_application_provider_returns_configured_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(('level', 'expected'), [(None, logging.INFO), ('DEBUG', logging.DEBUG), ('ERROR', logging.ERROR)])
+def test_application_provider_returns_configured_settings(monkeypatch: pytest.MonkeyPatch, level, expected) -> None:
     set_environment(monkeypatch)
-    monkeypatch.setenv('LOG_LEVEL', 'ERROR')
+    if level is None:
+        monkeypatch.delenv('LOG_LEVEL', raising=False)
+    else:
+        monkeypatch.setenv('LOG_LEVEL', level)
     monkeypatch.setattr(logging.getLogger('accounts'), 'level', logging.NOTSET)
     settings = Settings()
 
     provider = ApplicationProvider(settings)
 
     assert provider.get_settings() is settings
-    assert logging.getLogger('accounts').getEffectiveLevel() == logging.ERROR
+    assert logging.getLogger('accounts').getEffectiveLevel() == expected
 
 
 def test_create_app_uses_supplied_settings(monkeypatch: pytest.MonkeyPatch, main_module: object) -> None:

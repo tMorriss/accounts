@@ -21,7 +21,7 @@ if [[ ! ${BUILD_NUMBER:-} =~ ^[0-9]+$ ]]; then
 fi
 settings=(
   DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USER
-  WEBAUTHN_RP_ID WEBAUTHN_RP_NAME WEBAUTHN_ORIGINS LOG_LEVEL
+  WEBAUTHN_RP_ID WEBAUTHN_RP_NAME WEBAUTHN_ORIGINS
 )
 for setting in "${settings[@]}" DATABASE_PASSWORD; do
   if [[ -z "${!setting:-}" ]]; then

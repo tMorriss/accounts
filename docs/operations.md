@@ -30,7 +30,7 @@
 
 公開環境ではHTTPSを必須とする。ローカル開発ではRP IDが `localhost` で、許可originに `http://localhost:8000` を明示した場合に限り、このHTTP originをCSRF検査とWebAuthn検証の両方で許可する。 [ローカル起動手順](../README.md#ローカル起動開発用)を参照。
 
-`COOKIE_DOMAIN` のみ省略できる。実際の設定値をリポジトリに含めない。
+`COOKIE_DOMAIN` と `LOG_LEVEL` は省略できる。実際の設定値をリポジトリに含めない。
 
 | 変数 | 秘密 | 用途 |
 |---|---:|---|
@@ -43,7 +43,7 @@
 | `WEBAUTHN_RP_NAME` | いいえ | 必須。パスキー登録時にブラウザーや認証器へ渡すサービス表示名。空文字や空白のみの値は使用不可 |
 | `WEBAUTHN_ORIGINS` | いいえ | WebAuthnと状態変更APIで許可するoriginのカンマ区切り一覧。各originを完全一致で照合する |
 | `COOKIE_DOMAIN` | いいえ | Cookieを共有する公開ホストまたは親ドメイン。未設定時はhost-only |
-| `LOG_LEVEL` | いいえ | `accounts` ロガーのレベル。`DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL` のいずれか |
+| `LOG_LEVEL` | いいえ | `accounts` ロガーのレベル。通常は未指定（既定値 `INFO`）。調査時のみ上書きする。`DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL` のいずれか |
 
 新規セッションの絶対期限は [config.py](../src/accounts/config.py) の定数 `SESSION_ABSOLUTE_TTL_SECONDS` で30日（2,592,000秒）に固定する。旧版の同名の環境変数は読み込まない。アップデート時はJenkinsや手動の `app.env` から旧設定を削除する。既存セッションはDBに保存された `expires_at` に達すると失効する。
 
@@ -183,7 +183,7 @@ Jenkinsでフリースタイル・プロジェクトを作り、Git SCMのブラ
 `DATABASE_PASSWORD` はJenkins CredentialsのSecret textとしてビルド環境にバインドする。他の設定はJenkinsの環境変数として渡す。
 
 - 必須のDB設定は `DATABASE_HOST`、`DATABASE_PORT`、`DATABASE_NAME`、`DATABASE_USER`、`DATABASE_PASSWORD`。
-- 必須のWebAuthn・ログ設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`、`LOG_LEVEL`。
+- 必須のWebAuthn設定は `WEBAUTHN_RP_ID`、`WEBAUTHN_RP_NAME`、`WEBAUTHN_ORIGINS`。
 - 任意の設定は `COOKIE_DOMAIN`。省略した場合はhost-only Cookieを使う。
 
 [デプロイスクリプト](../deploy/jenkins.sh)は、前回と異なるコミットのメッセージに `[skip ci]` が含まれる場合にデプロイを省略する。初回ビルドと同一コミットの再ビルドは通常どおり実行する。
