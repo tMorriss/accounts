@@ -53,7 +53,7 @@ def _decode_id(value: str) -> bytes | None:
 @inject
 async def list_credentials(session: Annotated[Session, Depends(require_session)], service: FromDishka[CredentialService]) -> Response:
     try:
-        credentials = await service.list_owned(session.user_id)
+        credentials = await service.list(session.user_id)
     except Exception:
         return Response(status_code=500, headers=HEADERS)
     items: list[CredentialItem] = []
@@ -92,7 +92,7 @@ async def delete_credential(
     if decoded is None:
         return CREDENTIAL_NOT_FOUND
     try:
-        result = await service.delete_owned(session.user_id, decoded)
+        result = await service.delete(session.user_id, decoded)
     except Exception:
         return Response(status_code=500, headers=HEADERS)
     if result == 'missing':

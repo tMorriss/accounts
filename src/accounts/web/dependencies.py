@@ -11,9 +11,9 @@ from accounts.application.services.sessions import SessionService
 from accounts.config import Settings
 from accounts.domain.models import Session
 from accounts.domain.session_id import SessionId
-from accounts.web.security.cookies import SESSION_COOKIE_NAME, clear_auth_cookie
+from accounts.web.security.cookies import AUTH_COOKIE_NAME, clear_auth_cookie
 
-session_cookie = APIKeyCookie(name=SESSION_COOKIE_NAME, scheme_name='SessionCookie', auto_error=False)
+session_cookie = APIKeyCookie(name=AUTH_COOKIE_NAME, scheme_name='SessionCookie', auto_error=False)
 
 
 class PageLoginRequired(Exception):

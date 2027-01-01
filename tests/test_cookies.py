@@ -4,7 +4,7 @@ from http.cookies import SimpleCookie
 
 from starlette.responses import Response
 
-from accounts.web.security.cookies import SESSION_COOKIE_NAME, clear_auth_cookie, set_auth_cookie
+from accounts.web.security.cookies import AUTH_COOKIE_NAME, clear_auth_cookie, set_auth_cookie
 
 
 def test_set_auth_cookie_has_required_attributes_and_host_only_scope() -> None:
@@ -14,7 +14,7 @@ def test_set_auth_cookie_has_required_attributes_and_host_only_scope() -> None:
 
     parsed_cookie = SimpleCookie()
     parsed_cookie.load(response.headers['set-cookie'])
-    auth_cookie = parsed_cookie[SESSION_COOKIE_NAME]
+    auth_cookie = parsed_cookie[AUTH_COOKIE_NAME]
     assert auth_cookie.value == 'random-session-id'
     assert auth_cookie['max-age'] == '2592000'
     assert auth_cookie['path'] == '/'
@@ -31,7 +31,7 @@ def test_set_auth_cookie_uses_configured_domain() -> None:
 
     parsed_cookie = SimpleCookie()
     parsed_cookie.load(response.headers['set-cookie'])
-    assert parsed_cookie[SESSION_COOKIE_NAME]['domain'] == 'example.test'
+    assert parsed_cookie[AUTH_COOKIE_NAME]['domain'] == 'example.test'
 
 
 def test_clear_auth_cookie_uses_matching_scope_and_security_attributes() -> None:
@@ -42,7 +42,7 @@ def test_clear_auth_cookie_uses_matching_scope_and_security_attributes() -> None
     cookie = response.headers['set-cookie']
     parsed_cookie = SimpleCookie()
     parsed_cookie.load(cookie)
-    auth_cookie = parsed_cookie[SESSION_COOKIE_NAME]
+    auth_cookie = parsed_cookie[AUTH_COOKIE_NAME]
     assert auth_cookie.value == ''
     assert auth_cookie['max-age'] == '0'
     assert auth_cookie['expires']

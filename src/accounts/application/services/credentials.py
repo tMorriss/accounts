@@ -11,11 +11,11 @@ class CredentialService:
     def __init__(self, transaction: CredentialManagementTransaction) -> None:
         self._transaction = transaction
 
-    async def list_owned(self, user_id: UUID) -> list[CredentialSummary]:
+    async def list(self, user_id: UUID) -> list[CredentialSummary]:
         async with self._transaction() as repository:
             return await repository.list(user_id)
 
-    async def delete_owned(self, user_id: UUID, credential_id: bytes) -> DeletionResult:
+    async def delete(self, user_id: UUID, credential_id: bytes) -> DeletionResult:
         async with self._transaction() as repository:
             owned_ids = await repository.lock(user_id)
             if credential_id not in owned_ids:
