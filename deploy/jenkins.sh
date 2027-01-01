@@ -41,7 +41,7 @@ for setting in "${settings[@]}"; do
 done
 
 # ビルドタグを生成し、同じホストへの同時デプロイを防ぐ。
-export BUILD_TAG="$(date +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
+export BUILD_TAG="$(date +%Y%m%d)-$BUILD_NUMBER-${revision:0:7}"
 app_image="localhost/accounts:$BUILD_TAG"
 nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 echo "[INFO] ビルドタグ: $BUILD_TAG"
