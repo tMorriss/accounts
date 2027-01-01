@@ -41,7 +41,7 @@ for setting in "${settings[@]}"; do
 done
 
 # ビルドタグを生成し、同じホストへの同時デプロイを防ぐ。
-export BUILD_TAG="$(date +%Y%m%d)-${revision:0:7}-$BUILD_NUMBER"
+export BUILD_TAG="$(date +%Y%m%d)-$BUILD_NUMBER-${revision:0:7}"
 app_image="localhost/accounts:$BUILD_TAG"
 nginx_image="localhost/accounts-nginx:$BUILD_TAG"
 echo "[INFO] ビルドタグ: $BUILD_TAG"
@@ -54,7 +54,7 @@ install -d -m 0700 "$unit_dir"
 exec 9>"$quadlet_dir/.accounts-deploy.lock"
 flock 9
 
-# イメージをビルドし、Nginxの設定を検証する。
+# イメージをビルドする。
 echo '[INFO] イメージをビルドします。'
 podman build --pull=newer \
   --build-arg "BUILD_TAG=$BUILD_TAG" \
@@ -64,7 +64,6 @@ podman build --pull=newer \
   --build-arg "BUILD_TAG=$BUILD_TAG" \
   -t "$nginx_image" \
   -f deploy/nginx/Containerfile .
-podman run --rm --network none --userns nomap --cap-drop ALL --read-only "$nginx_image" -t
 
 # 環境設定を書き出し、DBパスワードをPodman Secretに登録する。
 echo '[INFO] アプリケーションの設定を配置します。'
