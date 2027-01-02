@@ -8,7 +8,8 @@ const operationStatus = document.querySelector('#operation-status');
 const listStatus = document.querySelector('#list-status');
 const retryButton = document.querySelector('#retry-list');
 const deleteDialog = document.querySelector('#delete-dialog');
-const deleteDialogDetails = document.querySelector('#delete-dialog-details');
+const deleteDialogAuthenticator = document.querySelector('#delete-dialog-authenticator');
+const deleteDialogCreatedAt = document.querySelector('#delete-dialog-created-at');
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 let pendingDeletion = null;
 
@@ -34,7 +35,9 @@ function renderCredential(credential) {
       return;
     }
     pendingDeletion = credential.credential_id;
-    deleteDialogDetails.textContent = details;
+    deleteDialogAuthenticator.textContent = authenticator;
+    deleteDialogCreatedAt.textContent = createdAt;
+    deleteDialogCreatedAt.dateTime = new Date(credential.created_at * 1000).toISOString();
     deleteDialog.returnValue = '';
     deleteDialog.showModal();
   });

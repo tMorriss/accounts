@@ -39,7 +39,10 @@
       </section>
       <dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-details">
         <h2 id="delete-dialog-title">このパスキーを削除しますか？</h2>
-        <p id="delete-dialog-details"></p>
+        <p id="delete-dialog-details">
+          <span id="delete-dialog-authenticator"></span><br>
+          登録日時: <time id="delete-dialog-created-at"></time>
+        </p>
         <form method="dialog">
           <button type="submit" value="cancel" autofocus>キャンセル</button>
           <button class="delete-dialog-confirm" type="submit" value="delete">削除する</button>
