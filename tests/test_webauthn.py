@@ -224,8 +224,9 @@ def test_options_and_verified_results_use_consumed_challenges(setup, private_key
         {'stored_count': 7, 'count': 0},
     ],
 )
-def test_failed_authentication_returns_none_without_logging(setup, private_key, public_key, change, caplog):
+def test_failed_authentication_logs_reason_without_response(setup, private_key, public_key, change, caplog):
     service, _, _, _, _ = setup
+    caplog.set_level('INFO', logger='accounts')
 
     async def exercise():
         nonce = b'nonce'
@@ -240,7 +241,9 @@ def test_failed_authentication_returns_none_without_logging(setup, private_key, 
         lookup = AsyncMock(return_value=credential)
 
         assert await service.verify_authentication(response, nonce, lookup_credential=lookup) is None
-        assert caplog.messages == []
+        assert caplog.records
+        assert all(record.levelname == 'INFO' for record in caplog.records)
+        assert response not in caplog.text
 
     asyncio.run(exercise())
 
