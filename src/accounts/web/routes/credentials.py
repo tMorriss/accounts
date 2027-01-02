@@ -1,5 +1,6 @@
 import base64
 import json
+from logging import getLogger
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -11,6 +12,8 @@ from accounts.application.services.credentials import CredentialService
 from accounts.domain.models import MAX_CREDENTIAL_ID_BYTES, Session
 from accounts.web.dependencies import require_session
 from accounts.web.security.csrf import require_allowed_origin
+
+logger = getLogger(__name__)
 
 router = APIRouter(
     prefix='/api/credentials',
@@ -52,8 +55,9 @@ def _decode_id(value: str) -> bytes | None:
 @inject
 async def list_credentials(session: Annotated[Session, Depends(require_session)], service: FromDishka[CredentialService]) -> Response:
     try:
-        credentials = await service.list_owned(session.user_id)
-    except Exception:
+        credentials = await service.list(session.user_id)
+    except Exception as error:
+        logger.error('パスキー一覧の取得に失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
     items: list[CredentialItem] = []
     for credential in credentials:
@@ -90,8 +94,9 @@ async def delete_credential(
     if decoded is None:
         return CREDENTIAL_NOT_FOUND
     try:
-        result = await service.delete_owned(session.user_id, decoded)
-    except Exception:
+        result = await service.delete(session.user_id, decoded)
+    except Exception as error:
+        logger.error('パスキーの削除に失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
     if result == 'missing':
         return CREDENTIAL_NOT_FOUND

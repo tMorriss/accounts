@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from asyncio import to_thread
+from logging import getLogger
 from uuid import UUID
 
 from webauthn import (
@@ -30,6 +31,8 @@ from webauthn.helpers.structs import (
 
 from accounts.application.webauthn import AuthenticationCredential, VerifiedAuthentication, VerifiedRegistration, WebAuthn
 from accounts.domain.models import MAX_CREDENTIAL_ID_BYTES
+
+logger = getLogger(__name__)
 
 # credentialPublicKeyに許される必須項目だけを保存し、秘密鍵成分などの混入を拒否する。
 _PUBLIC_KEY_PARAMETERS = {
@@ -75,10 +78,12 @@ class PyWebAuthnAdapter(WebAuthn):
     def _authentication_credential_id(response: str) -> bytes | None:
         try:
             assertion = parse_authentication_credential_json(response)
-        except Exception:
+        except Exception as error:
+            logger.info('認証応答の解析に失敗しました。 exception_type=%s', type(error).__name__)
             # ライブラリの応答解析例外には受信内容が含まれ得る。
             return None
         if not 1 <= len(assertion.raw_id) <= MAX_CREDENTIAL_ID_BYTES or assertion.id != bytes_to_base64url(assertion.raw_id):
+            logger.info('認証応答のcredential IDが不正です。')
             return None
         return assertion.raw_id
 
@@ -93,8 +98,10 @@ class PyWebAuthnAdapter(WebAuthn):
         try:
             assertion = parse_authentication_credential_json(response)
             if assertion.raw_id != credential.credential_id or assertion.response.user_handle != credential.user_id.bytes:
+                logger.info('認証応答のcredential IDまたはuser handleが一致しません。')
                 return None
             if parse_client_data_json(assertion.response.client_data_json).cross_origin:
+                logger.info('クロスオリジンの認証応答を拒否しました。')
                 return None
             verified = verify_authentication_response(
                 credential=assertion,
@@ -105,11 +112,13 @@ class PyWebAuthnAdapter(WebAuthn):
                 credential_current_sign_count=credential.sign_count,
                 require_user_verification=True,
             )
-        except Exception:
+        except Exception as error:
+            logger.info('WebAuthn認証応答の検証に失敗しました。 exception_type=%s', type(error).__name__)
             return None
 
         backup_eligible = verified.credential_device_type == CredentialDeviceType.MULTI_DEVICE
         if credential.backup_eligible is not None and credential.backup_eligible != backup_eligible:
+            logger.info('認証応答のbackup eligibilityが一致しません。')
             return None
         return VerifiedAuthentication(credential, verified.new_sign_count, backup_eligible, verified.credential_backed_up)
 
@@ -120,6 +129,7 @@ class PyWebAuthnAdapter(WebAuthn):
         try:
             attestation = parse_registration_credential_json(response)
             if parse_client_data_json(attestation.response.client_data_json).cross_origin:
+                logger.info('クロスオリジンの登録応答を拒否しました。')
                 return None
             verified = verify_registration_response(
                 credential=attestation,
@@ -131,12 +141,15 @@ class PyWebAuthnAdapter(WebAuthn):
             )
             # 自己申告のIDを保存せず、公開鍵が認証時に使える形式か確かめる。
             if verified.credential_id != attestation.raw_id or not 1 <= len(verified.credential_id) <= MAX_CREDENTIAL_ID_BYTES:
+                logger.info('登録応答のcredential IDが不正です。')
                 return None
             public_key = decode_credential_public_key(verified.credential_public_key)
             if parse_cbor(verified.credential_public_key).keys() != _PUBLIC_KEY_PARAMETERS.get(public_key.kty):
+                logger.info('登録応答のcredential公開鍵パラメーターが不正です。')
                 return None
             decoded_public_key_to_cryptography(public_key)
-        except Exception:
+        except Exception as error:
+            logger.info('WebAuthn登録応答の検証に失敗しました。 exception_type=%s', type(error).__name__)
             return None
 
         transports = attestation.response.transports

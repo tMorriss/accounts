@@ -1,4 +1,5 @@
 import json
+from logging import getLogger
 from time import time
 from uuid import UUID
 
@@ -13,6 +14,8 @@ from accounts.config import Settings
 from accounts.infrastructure.security.client_metadata import get_client_metadata
 from accounts.web.security.cookies import clear_auth_cookie, set_auth_cookie
 from accounts.web.security.csrf import require_allowed_origin
+
+logger = getLogger(__name__)
 
 router = APIRouter(
     prefix='/api/authentication',
@@ -32,7 +35,8 @@ async def options(service: FromDishka[WebAuthnService]) -> Response:
     try:
         issued = await service.authentication_options()
         return JSONResponse({'challenge_id': str(issued.challenge_id), 'public_key': issued.public_key}, headers=HEADERS)
-    except Exception:
+    except Exception as error:
+        logger.error('認証optionsの発行に失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
 
 
@@ -60,9 +64,11 @@ async def verify(request: Request, service: FromDishka[AuthenticationService], s
         body = await request.json()
         challenge_id_value = body['challenge_id']
         if not isinstance(challenge_id_value, str):
+            logger.info('認証challenge IDの型が不正です。')
             return failure
         challenge_id = UUID(challenge_id_value)
     except KeyError, TypeError, ValueError, RecursionError:
+        logger.info('認証リクエストのJSONまたはchallenge IDが不正です。')
         return failure
 
     try:
@@ -74,7 +80,8 @@ async def verify(request: Request, service: FromDishka[AuthenticationService], s
     metadata = get_client_metadata(request.headers, request.client.host if request.client else None)
     try:
         issued = await service.verify(challenge_id, response_json, metadata)
-    except Exception:
+    except Exception as error:
+        logger.error('認証応答の処理に失敗しました。 exception_type=%s', type(error).__name__)
         failure.status_code = 500
         return failure
     if issued is None:

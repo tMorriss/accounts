@@ -10,7 +10,7 @@ from accounts.application.services import sessions
 from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
-from accounts.web.security.cookies import SESSION_COOKIE_NAME
+from accounts.web.security.cookies import AUTH_COOKIE_NAME
 
 USER_ID = UUID(int=11)
 ORIGIN = 'https://accounts.example'
@@ -33,7 +33,7 @@ def endpoint(monkeypatch):
     connection.cursor.return_value.__aenter__.return_value = cursor
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
     app = create_app(Settings())
-    cookie = f'{SESSION_COOKIE_NAME}={SessionId.generate().encode()}'.encode()
+    cookie = f'{AUTH_COOKIE_NAME}={SessionId.generate().encode()}'.encode()
 
     async def request(method, path='', *, authenticated=True, origin=None):
         headers = [(b'cookie', cookie)] if authenticated else []

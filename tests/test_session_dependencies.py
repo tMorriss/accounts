@@ -16,7 +16,7 @@ from accounts.config import Settings
 from accounts.domain.models import Session
 from accounts.domain.session_id import SessionId
 from accounts.web.dependencies import require_session
-from accounts.web.security.cookies import SESSION_COOKIE_NAME
+from accounts.web.security.cookies import AUTH_COOKIE_NAME
 from accounts.web.security.csrf import require_allowed_origin
 
 
@@ -84,7 +84,7 @@ def test_authentication_dependency_passes_the_decoded_session_id_to_the_service(
     digest = session_id.hash()
     service.authenticate.return_value = Session(UUID(int=1), UUID(int=2), digest, 1_800_000_000, 1_802_592_000)
 
-    response = request(app, 'GET', [(b'cookie', f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode())])
+    response = request(app, 'GET', [(b'cookie', f'{AUTH_COOKIE_NAME}={session_id.encode()}'.encode())])
 
     assert response['status'] == 200
     assert b'set-cookie' not in dict(response['headers'])
@@ -95,12 +95,12 @@ def test_authentication_dependency_passes_the_decoded_session_id_to_the_service(
 def test_authentication_dependency_rejects_and_clears_missing_invalid_and_inactive_cookies(web_app, cookie: str | None) -> None:
     app, service = web_app
     service.authenticate.return_value = None
-    headers = [(b'cookie', f'{SESSION_COOKIE_NAME}={cookie}'.encode())] if cookie is not None else []
+    headers = [(b'cookie', f'{AUTH_COOKIE_NAME}={cookie}'.encode())] if cookie is not None else []
 
     response = request(app, 'GET', headers)
 
     assert response['status'] == 401
-    cleared = SimpleCookie(dict(response['headers'])[b'set-cookie'].decode())[SESSION_COOKIE_NAME]
+    cleared = SimpleCookie(dict(response['headers'])[b'set-cookie'].decode())[AUTH_COOKIE_NAME]
     assert cleared.value == ''
     assert cleared['max-age'] == '0'
     assert cleared['path'] == '/'
@@ -126,9 +126,15 @@ def test_authentication_dependency_rejects_and_clears_missing_invalid_and_inacti
         ([b'https://accounts.example.test'] * 2, b'accounts.example.test', 403),
     ],
 )
-def test_csrf_dependency_requires_one_configured_https_origin(web_app, origins: list[bytes], host: bytes, expected_status: int) -> None:
+def test_csrf_dependency_requires_one_configured_https_origin(
+    web_app, caplog, origins: list[bytes], host: bytes, expected_status: int
+) -> None:
     app, _ = web_app
     headers = [(b'origin', origin) for origin in origins]
     headers.append((b'host', host))
 
     assert request(app, 'POST', headers)['status'] == expected_status
+    if expected_status == 403:
+        assert caplog.messages == [f'Origin検証で403を返しました。 route=/private origin_header_count={len(origins)}']
+    else:
+        assert not caplog.messages

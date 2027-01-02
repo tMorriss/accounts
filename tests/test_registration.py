@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
@@ -16,7 +17,7 @@ from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
 from accounts.web.routes import registration as registration_routes
-from accounts.web.security.cookies import SESSION_COOKIE_NAME
+from accounts.web.security.cookies import AUTH_COOKIE_NAME
 
 USER_ID = UUID(int=1)
 SESSION_ID = SessionId.generate()
@@ -43,7 +44,7 @@ def endpoint(monkeypatch):
     async def post(path, body=None, *, origin=ORIGIN, session_id=SESSION_ID):
         headers = [(b'origin', origin.encode())]
         if session_id is not None:
-            headers.append((b'cookie', f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode()))
+            headers.append((b'cookie', f'{AUTH_COOKIE_NAME}={session_id.encode()}'.encode()))
         scope = dict(type='http', method='POST', path='/api/credentials/' + path, headers=headers, query_string=b'')
         receive = AsyncMock(return_value={'type': 'http.request', 'body': json.dumps(body).encode()})
         send = AsyncMock()
@@ -54,7 +55,7 @@ def endpoint(monkeypatch):
     return app, post, cursor, connection
 
 
-def test_options_require_origin_and_session(endpoint):
+def test_options_require_origin_and_session(endpoint, capsys):
     app, post, cursor, _ = endpoint
 
     async def exercise():
@@ -67,12 +68,19 @@ def test_options_require_origin_and_session(endpoint):
             cursor.fetchone.side_effect = [SESSION_ROW, None]
             assert (await post('options'))[::2] == (500, b'')
             cursor.fetchone.side_effect = [SESSION_ROW]
-            cursor.execute.side_effect = [None, RuntimeError('internal')]
+            cursor.execute.side_effect = [None, RuntimeError('秘密を含む例外メッセージ')]
             assert (await post('options'))[::2] == (500, b'')
             schema = app.openapi()['paths']['/api/credentials/verify']['post']
             assert schema['requestBody']['content']['application/json']['schema']['required'] == ['challenge_id', 'attestation']
 
     asyncio.run(exercise())
+    stderr = capsys.readouterr().err
+    assert re.search(r'INFO: accounts\.web\.dependencies#[1-9]\d*: セッションCookieが欠落または不正です。', stderr)
+    assert re.search(
+        r'ERROR: accounts\.web\.routes\.registration#[1-9]\d*: 登録optionsの発行に失敗しました。 exception_type=RuntimeError', stderr
+    )
+    assert '秘密を含む例外メッセージ' not in stderr
+    assert SESSION_ID.encode() not in stderr
 
 
 def test_unserializable_attestation_consumes_challenge(endpoint, monkeypatch):

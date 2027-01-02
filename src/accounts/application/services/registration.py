@@ -1,3 +1,4 @@
+from logging import getLogger
 from time import time
 from uuid import UUID
 
@@ -5,6 +6,8 @@ from accounts.application.ports import RegistrationTransaction, UserTransaction
 from accounts.application.services.webauthn import WebAuthnService
 from accounts.application.webauthn import WebAuthnOptions
 from accounts.domain.models import Session
+
+logger = getLogger(__name__)
 
 
 class RegistrationService:
@@ -28,6 +31,10 @@ class RegistrationService:
         async with self._transaction() as repositories:
             active = await repositories.sessions.find_active(session.session_id_hash, int(time()), for_update=True)
             if active != session:
+                logger.info('パスキー保存時に登録セッションを確認できませんでした。')
                 return False
             now = int(time())
-            return await repositories.credentials.insert(session.user_id, credential, now)
+            inserted = await repositories.credentials.insert(session.user_id, credential, now)
+            if not inserted:
+                logger.info('登録済みのcredential IDと重複したため、パスキー登録を拒否しました。')
+            return inserted

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from starlette.responses import Response
 
-SESSION_COOKIE_NAME = '__Secure-auth'
+AUTH_COOKIE_NAME = '__Secure-auth'
 
 
 def set_auth_cookie(
@@ -14,7 +14,7 @@ def set_auth_cookie(
 ) -> None:
     """session IDだけを安全属性付きCookieとして発行する。"""
     response.set_cookie(
-        key=SESSION_COOKIE_NAME,
+        key=AUTH_COOKIE_NAME,
         value=session_id,
         max_age=max_age_seconds,
         path='/',
@@ -28,7 +28,7 @@ def set_auth_cookie(
 def clear_auth_cookie(response: Response, *, cookie_domain: str | None) -> None:
     """発行時と同じpath/domain/security属性でsession Cookieを消去する。"""
     response.set_cookie(
-        key=SESSION_COOKIE_NAME,
+        key=AUTH_COOKIE_NAME,
         value='',
         max_age=0,
         expires=0,
