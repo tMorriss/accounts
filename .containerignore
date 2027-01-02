@@ -4,6 +4,7 @@
 !README.md
 !src/accounts/
 !deploy/nginx/nginx.conf
+!deploy/nginx/favicon.ico
 
 **/__pycache__
 **/*.py[cod]
