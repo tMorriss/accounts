@@ -20,7 +20,7 @@ class RegistrationService:
             return None
         return await self._webauthn.registration_options(session=session, username=username)
 
-    async def verify(self, session: Session, challenge_id: UUID, response: str | None, display_name: str | None) -> bool:
+    async def verify(self, session: Session, challenge_id: UUID, response: str | None) -> bool:
         credential = await self._webauthn.verify_registration(challenge_id, response, session=session)
         if credential is None:
             return False
@@ -30,4 +30,4 @@ class RegistrationService:
             if active != session:
                 return False
             now = int(time())
-            return await repositories.credentials.insert(session.user_id, credential, display_name, now)
+            return await repositories.credentials.insert(session.user_id, credential, now)

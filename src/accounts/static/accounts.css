@@ -83,11 +83,6 @@ input:focus-visible {
   border: 0;
 }
 
-.passkeys input {
-  flex: 1 1 12rem;
-  min-inline-size: 0;
-}
-
 .passkey-list {
   list-style: none;
   padding: 0;
@@ -102,12 +97,6 @@ input:focus-visible {
   border-block-start: 1px solid #3d3d3d;
 }
 
-.passkey-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 .passkey-authenticator {
   display: flex;
   align-items: center;
@@ -119,12 +108,6 @@ input:focus-visible {
 .passkey-authenticator img {
   flex: none;
   object-fit: contain;
-}
-
-.passkey-list .passkey-name {
-  grid-column: 1;
-  color: #ccc;
-  font-weight: 400;
 }
 
 .passkey-list dl {

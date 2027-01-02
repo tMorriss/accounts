@@ -108,7 +108,7 @@ def test_challenge_id_must_be_a_json_string(endpoint):
         'additional',
         'duplicate',
         'invalid',
-        'name_too_long',
+        'invalid_attestation',
         'malformed',
         'wrong_session',
         'expired',
@@ -146,9 +146,9 @@ def test_registration(endpoint, public_key, case):
             )
             body = {'challenge_id': str(challenge_id), 'attestation': json.loads(response), 'user_id': str(UUID(int=3))}
             if case == 'additional':
-                body['display_name'] = '予備キー'
-            if case == 'name_too_long':
                 body['display_name'] = 'a' * 101
+            if case == 'invalid_attestation':
+                body['attestation'] = []
             if case == 'malformed':
                 body['challenge_id'] = 'invalid'
 
@@ -190,7 +190,6 @@ def test_registration(endpoint, public_key, case):
                     UUID(int=3).hex,
                     True,
                     True,
-                    body.get('display_name'),
                     100,
                 )
                 challenge_lock, session_lock = [q for q, _ in calls if 'FOR UPDATE' in q]

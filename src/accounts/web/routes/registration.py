@@ -47,16 +47,11 @@ VERIFY_BODY = {
                 'properties': {
                     'challenge_id': {'type': 'string', 'format': 'uuid'},
                     'attestation': {'type': 'object'},
-                    'display_name': {'type': ['string', 'null'], 'minLength': 1, 'maxLength': 100},
                 },
             }
         }
     },
 }
-
-
-def _valid_display_name(value: object) -> bool:
-    return value is None or isinstance(value, str) and len(value) <= 100 and bool(value.strip()) and value.isprintable()
 
 
 @router.post('/verify', status_code=204, responses={400: {'description': 'パスキー登録失敗'}}, openapi_extra={'requestBody': VERIFY_BODY})
@@ -77,15 +72,12 @@ async def verify(
 
     try:
         attestation = body.get('attestation')
-        display_name = body.get('display_name')
-        if not isinstance(attestation, dict) or not _valid_display_name(display_name):
-            attestation, display_name = None, None
-        response = json.dumps(attestation) if attestation is not None else None
+        response = json.dumps(attestation) if isinstance(attestation, dict) else None
     except RecursionError:
-        response, display_name = None, None
+        response = None
 
     try:
-        registered = await service.verify(session, challenge_id, response, display_name)
+        registered = await service.verify(session, challenge_id, response)
     except Exception:
         return Response(status_code=500, headers=HEADERS)
     return Response(status_code=204, headers=HEADERS) if registered else failure

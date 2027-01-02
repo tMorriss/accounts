@@ -14,8 +14,6 @@
       <section class="passkeys" aria-labelledby="passkeys-title">
         <form id="add-passkey">
           <fieldset id="add-fields" disabled>
-            <label for="display-name">表示名（任意）</label>
-            <input id="display-name" type="text">
             <button class="primary-button" type="submit">パスキーを追加</button>
           </fieldset>
         </form>
@@ -35,14 +33,13 @@
               <dt>最終利用日時</dt>
               <dd class="last-used-at"></dd>
             </dl>
-            <span class="passkey-name"></span>
             <button type="button">削除</button>
           </li>
         </template>
       </section>
-      <dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-name">
+      <dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-details">
         <h2 id="delete-dialog-title">このパスキーを削除しますか？</h2>
-        <p class="passkey-name" id="delete-dialog-name"></p>
+        <p id="delete-dialog-details"></p>
         <form method="dialog">
           <button type="submit" value="cancel" autofocus>キャンセル</button>
           <button class="delete-dialog-confirm" type="submit" value="delete">削除する</button>

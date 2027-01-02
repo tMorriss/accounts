@@ -135,6 +135,20 @@ SOURCE database/initial_schema.sql;
 
 スキーマ適用版の自動記録や自動downgradeは行わない。将来、稼働中databaseのスキーマを変更するときは、適用SQL、バックアップ、復旧手順を明記し、対象databaseと影響を確認して手動適用する。
 
+### 既存DBからパスキーの表示名を削除する
+
+新版は旧スキーマでも動作する。新版の動作確認後、旧版のプロセスが停止していることを確認してから適用する。
+
+1. 対象DBを確認し、`credential` テーブルをバックアップする。
+2. DB管理者権限で [列削除SQL](../database/migrations/drop_credential_display_name.sql) を手動適用する。DDLは暗黙にコミットされる。
+3. 一覧・追加と、既存パスキーでのログインを確認する。
+
+旧版へ戻す場合は、旧版を起動する前に次のSQLを適用する。以前の表示名も必要なら、バックアップを別DBに復元し、現DBと一致する `credential_id` の表示名だけを戻す。
+
+```sql
+ALTER TABLE `credential` ADD COLUMN IF NOT EXISTS `display_name` VARCHAR(100) NULL;
+```
+
 ## 期限切れデータ処理
 
 - 期限切れsession rowは、新しいsessionの発行時と`GET /api/sessions` の一覧取得に成功したときに削除を登録する。期限切れchallenge rowは新しいchallengeの発行時に削除を登録する。別途のバッチやMariaDB Event Schedulerは使わない。

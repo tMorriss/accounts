@@ -60,7 +60,7 @@ type LoginTransaction = Callable[[], AbstractAsyncContextManager[LoginRepositori
 
 
 class RegistrationCredentialRepository(Protocol):
-    async def insert(self, user_id: UUID, credential: VerifiedRegistration, display_name: str | None, now: int) -> bool: ...
+    async def insert(self, user_id: UUID, credential: VerifiedRegistration, now: int) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)

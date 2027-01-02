@@ -2,39 +2,39 @@ import { ApiError, apiRequest, rateLimitMessage } from './api.js';
 
 const form = document.querySelector('#add-passkey');
 const fields = document.querySelector('#add-fields');
-const displayName = document.querySelector('#display-name');
 const list = document.querySelector('#passkey-list');
 const rowTemplate = document.querySelector('#passkey-row');
 const operationStatus = document.querySelector('#operation-status');
 const listStatus = document.querySelector('#list-status');
 const retryButton = document.querySelector('#retry-list');
 const deleteDialog = document.querySelector('#delete-dialog');
-const deleteDialogName = document.querySelector('#delete-dialog-name');
+const deleteDialogDetails = document.querySelector('#delete-dialog-details');
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 let pendingDeletion = null;
 
 function renderCredential(credential) {
   const row = rowTemplate.content.firstElementChild.cloneNode(true);
-  const name = credential.display_name ?? '名前なし';
-  row.querySelector('.passkey-name').textContent = name;
-  row.querySelector('.authenticator-name').textContent = credential.authenticator_name ?? '不明な認証器';
+  const authenticator = credential.authenticator_name ?? '不明な認証器';
+  row.querySelector('.authenticator-name').textContent = authenticator;
   if (credential.authenticator_icon_dark?.startsWith('data:image/svg+xml;base64,')) {
     const icon = row.querySelector('.passkey-authenticator img');
     icon.src = credential.authenticator_icon_dark;
     icon.hidden = false;
   }
-  row.querySelector('.created-at').textContent = dateFormat.format(credential.created_at * 1000);
+  const createdAt = dateFormat.format(credential.created_at * 1000);
+  row.querySelector('.created-at').textContent = createdAt;
   row.querySelector('.last-used-at').textContent = credential.last_used_at === null
     ? '未使用'
     : dateFormat.format(credential.last_used_at * 1000);
   const deleteButton = row.querySelector('button');
-  deleteButton.setAttribute('aria-label', `${name}を削除`);
+  const details = `${authenticator}（登録日時 ${createdAt}）`;
+  deleteButton.setAttribute('aria-label', `${details}を削除`);
   deleteButton.addEventListener('click', () => {
     if (pendingDeletion !== null) {
       return;
     }
     pendingDeletion = credential.credential_id;
-    deleteDialogName.textContent = name;
+    deleteDialogDetails.textContent = details;
     deleteDialog.returnValue = '';
     deleteDialog.showModal();
   });
@@ -60,12 +60,6 @@ async function loadCredentials() {
 }
 
 async function addCredential() {
-  const name = displayName.value;
-  if (name !== '' && (!name.trim() || [...name].length > 100)) {
-    operationStatus.textContent = '表示名は空白以外を含む100文字以内で入力してください。';
-    return;
-  }
-
   try {
     const options = await apiRequest('/api/credentials/options', 'POST');
     const { challenge_id, public_key } = await options.json();
@@ -74,7 +68,6 @@ async function addCredential() {
     await apiRequest('/api/credentials/verify', 'POST', {
       challenge_id,
       attestation: credential.toJSON(),
-      display_name: name || null,
     });
   } catch (error) {
     if (error.status === 401) {
@@ -86,7 +79,6 @@ async function addCredential() {
     return;
   }
 
-  form.reset();
   operationStatus.textContent = 'パスキーを登録しました。';
   await loadCredentials();
 }

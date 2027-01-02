@@ -18,7 +18,6 @@ CREATE TABLE `credential` (
     `aaguid` BINARY(16) NULL,
     `backup_eligible` BOOLEAN NULL,
     `backup_state` BOOLEAN NULL,
-    `display_name` VARCHAR(100) NULL,
     `created_at` BIGINT UNSIGNED NOT NULL,
     `last_used_at` BIGINT UNSIGNED NULL,
     CONSTRAINT `pk_credential` PRIMARY KEY (`credential_id`),

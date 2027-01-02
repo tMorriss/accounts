@@ -30,7 +30,6 @@
 | `aaguid` | `BINARY(16)` | NULL | — | — | — | — | — | authenticator識別情報。認証可否の信頼根拠にしない |
 | `backup_eligible` | `BOOLEAN` | NULL | — | — | — | — | — | WebAuthn backup eligibility |
 | `backup_state` | `BOOLEAN` | NULL | — | — | — | — | — | 最後に確定した登録・認証応答のバックアップ状態 |
-| `display_name` | `VARCHAR(100)` | NULL | — | — | — | — | — | 利用者向けラベル。登録後は変更しない |
 | `created_at` | `BIGINT UNSIGNED` | NOT NULL | — | — | — | — | — | 登録Unix時刻（秒） |
 | `last_used_at` | `BIGINT UNSIGNED` | NULL | — | — | — | — | — | 最終認証Unix時刻（秒） |
 

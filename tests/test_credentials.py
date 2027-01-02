@@ -57,9 +57,9 @@ def test_list_credentials(endpoint):
             assert (await request('GET', authenticated=False))[0] == 401
             known_aaguid = UUID('7c30bcef-f035-4e21-9175-5c985b4b239c')
             cursor.fetchall.return_value = [
-                (CREDENTIAL_ID, '予備キー', 80, 99, known_aaguid.bytes),
-                (b'unknown', None, 85, None, UUID(int=7).bytes),
-                (b'other', None, 90, None, None),
+                (CREDENTIAL_ID, 80, 99, known_aaguid.bytes),
+                (b'unknown', 85, None, UUID(int=7).bytes),
+                (b'other', 90, None, None),
             ]
             status, headers, body = await request('GET')
             assert status == 200
@@ -69,7 +69,6 @@ def test_list_credentials(endpoint):
             assert items == [
                 {
                     'credential_id': '-_8',
-                    'display_name': '予備キー',
                     'created_at': 80,
                     'last_used_at': 99,
                     'aaguid': str(known_aaguid),
@@ -77,7 +76,6 @@ def test_list_credentials(endpoint):
                 },
                 {
                     'credential_id': 'dW5rbm93bg',
-                    'display_name': None,
                     'created_at': 85,
                     'last_used_at': None,
                     'aaguid': str(UUID(int=7)),
@@ -86,7 +84,6 @@ def test_list_credentials(endpoint):
                 },
                 {
                     'credential_id': 'b3RoZXI',
-                    'display_name': None,
                     'created_at': 90,
                     'last_used_at': None,
                     'aaguid': None,
