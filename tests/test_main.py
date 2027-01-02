@@ -246,6 +246,7 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
             assert headers[b'content-type'].startswith(b'text/html')
             assert headers[b'cache-control'] == b'no-store'
             assert b"script-src 'self'" in headers[b'content-security-policy']
+            assert b"img-src 'self'" in headers[b'content-security-policy'].split(b'; ')
             assert b'set-cookie' not in headers
             assert b'src="/static/login.js"' in body
             assert body.count(b'<button ') == 1
@@ -274,7 +275,8 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
                 assert headers[b'cache-control'] == b'no-store'
                 csp = headers[b'content-security-policy']
                 assert b"frame-ancestors 'none'" in csp
-                assert (b'img-src data:' in csp) == (path == '/passkeys')
+                image_sources = b"img-src 'self' data:" if path == '/passkeys' else b"img-src 'self'"
+                assert [directive for directive in csp.split(b'; ') if directive.startswith(b'img-src ')] == [image_sources]
                 assert b'set-cookie' not in headers
                 assert b'href="/static/accounts.css"' in body
                 assert session_id.encode().encode() not in body
