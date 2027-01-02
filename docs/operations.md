@@ -135,8 +135,6 @@ SOURCE database/initial_schema.sql;
 
 スキーマ適用版の自動記録や自動downgradeは行わない。将来、稼働中databaseのスキーマを変更するときは、適用SQL、バックアップ、復旧手順を明記し、対象databaseと影響を確認して手動適用する。
 
-既存DBからパスキーの表示名を削除する手順は [PR #36 の移行手順](https://github.com/tMorriss/accounts/pull/36#既存dbの移行) を参照する。
-
 ## 期限切れデータ処理
 
 - 期限切れsession rowは、新しいsessionの発行時と`GET /api/sessions` の一覧取得に成功したときに削除を登録する。期限切れchallenge rowは新しいchallengeの発行時に削除を登録する。別途のバッチやMariaDB Event Schedulerは使わない。
