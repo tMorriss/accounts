@@ -9,9 +9,9 @@ from accounts.web.dependencies import require_page_session
 
 TEMPLATES = Path(__file__).resolve().parents[2] / 'templates'
 PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
-PAGE_HEADERS = {'Cache-Control': 'no-store', 'Content-Security-Policy': PAGE_CSP}
+PAGE_HEADERS = {'Cache-Control': 'no-store', 'Content-Security-Policy': PAGE_CSP + "; img-src 'self'"}
 LOGIN_HEADERS = {**PAGE_HEADERS, 'Accept-CH': 'Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform-Version'}
-PASSKEY_HEADERS = {**PAGE_HEADERS, 'Content-Security-Policy': PAGE_CSP + '; img-src data:'}
+PASSKEY_HEADERS = {**PAGE_HEADERS, 'Content-Security-Policy': PAGE_CSP + "; img-src 'self' data:"}
 
 
 router = APIRouter()

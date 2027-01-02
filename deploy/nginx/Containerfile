@@ -1,5 +1,6 @@
 FROM docker.io/library/nginx:1.30.9-alpine
 COPY --chmod=0644 deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=0644 deploy/nginx/favicon.ico /srv/accounts/public/favicon.ico
 COPY --chmod=0644 src/accounts/static/*.css src/accounts/static/*.js /srv/accounts/public/static/.assets/
 ARG BUILD_TAG=local
 RUN mv /srv/accounts/public/static/.assets "/srv/accounts/public/static/${BUILD_TAG}" \
