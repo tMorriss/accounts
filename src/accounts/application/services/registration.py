@@ -34,4 +34,7 @@ class RegistrationService:
                 logger.info('パスキー保存時に登録セッションを確認できませんでした。')
                 return False
             now = int(time())
-            return await repositories.credentials.insert(session.user_id, credential, display_name, now)
+            inserted = await repositories.credentials.insert(session.user_id, credential, display_name, now)
+            if not inserted:
+                logger.info('登録済みのcredential IDと重複したため、パスキー登録を拒否しました。')
+            return inserted

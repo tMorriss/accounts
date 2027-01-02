@@ -32,7 +32,6 @@ class WebAuthnService:
         """消費済みのchallengeと呼び出し側がロックしたcredentialで応答を検証する。"""
         credential_id = await self._webauthn.authentication_credential_id(response)
         if credential_id is None:
-            logger.info('認証応答のcredential IDが不正です。')
             return None
         credential = await lookup_credential(credential_id)
         if credential is None:

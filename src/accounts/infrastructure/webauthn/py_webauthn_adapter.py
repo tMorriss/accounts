@@ -83,6 +83,7 @@ class PyWebAuthnAdapter(WebAuthn):
             # ライブラリの応答解析例外には受信内容が含まれ得る。
             return None
         if not 1 <= len(assertion.raw_id) <= MAX_CREDENTIAL_ID_BYTES or assertion.id != bytes_to_base64url(assertion.raw_id):
+            logger.info('認証応答のcredential IDが不正です。')
             return None
         return assertion.raw_id
 
