@@ -47,7 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dishka_container = app.state.dishka_container
         logger = getLogger('accounts')
         handler = StreamHandler()
-        handler.setFormatter(Formatter('%(levelname)s: %(name)s: %(message)s'))
+        handler.setFormatter(Formatter('%(levelname)s: %(name)s:%(lineno)d: %(message)s'))
         logger.addHandler(handler)
         try:
             await dishka_container.get(Database)

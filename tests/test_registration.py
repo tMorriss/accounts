@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
@@ -74,8 +75,10 @@ def test_options_require_origin_and_session(endpoint, capsys):
 
     asyncio.run(exercise())
     stderr = capsys.readouterr().err
-    assert 'INFO: accounts.web.dependencies: セッションCookieが欠落または不正です。' in stderr
-    assert 'ERROR: accounts.web.routes.registration: 登録optionsの発行に失敗しました。 exception_type=RuntimeError' in stderr
+    assert re.search(r'INFO: accounts\.web\.dependencies:[1-9]\d*: セッションCookieが欠落または不正です。', stderr)
+    assert re.search(
+        r'ERROR: accounts\.web\.routes\.registration:[1-9]\d*: 登録optionsの発行に失敗しました。 exception_type=RuntimeError', stderr
+    )
     assert '秘密を含む例外メッセージ' not in stderr
     assert SESSION_ID.encode() not in stderr
 
