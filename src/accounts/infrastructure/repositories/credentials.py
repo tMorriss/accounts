@@ -21,15 +21,15 @@ class MariaDBCredentialRepository:
         async with self._connection.cursor() as cursor:
             await cursor.execute(
                 """
-                SELECT `credential_id`, `display_name`, `created_at`, `last_used_at`, `aaguid`
+                SELECT `credential_id`, `created_at`, `last_used_at`, `aaguid`
                 FROM `credential` WHERE `user_id` = UNHEX(%s)
                 ORDER BY `created_at`, `credential_id`
                 """,
                 (user_id.hex,),
             )
             return [
-                CredentialSummary(credential_id, display_name, created_at, last_used_at, None if aaguid is None else UUID(bytes=aaguid))
-                for credential_id, display_name, created_at, last_used_at, aaguid in await cursor.fetchall()
+                CredentialSummary(credential_id, created_at, last_used_at, None if aaguid is None else UUID(bytes=aaguid))
+                for credential_id, created_at, last_used_at, aaguid in await cursor.fetchall()
             ]
 
     async def lock(self, user_id: UUID) -> set[bytes]:
@@ -50,7 +50,7 @@ class MariaDBCredentialRepository:
                 (user_id.hex, credential_id.hex()),
             )
 
-    async def insert(self, user_id: UUID, credential: VerifiedRegistration, display_name: str | None, now: int) -> bool:
+    async def insert(self, user_id: UUID, credential: VerifiedRegistration, now: int) -> bool:
         transports = None if credential.transports is None else json.dumps(credential.transports)
         async with self._connection.cursor() as cursor:
             try:
@@ -58,8 +58,8 @@ class MariaDBCredentialRepository:
                     """
                     INSERT INTO `credential` (
                         `credential_id`, `user_id`, `public_key`, `sign_count`, `transports`, `aaguid`,
-                        `backup_eligible`, `backup_state`, `display_name`, `created_at`
-                    ) VALUES (UNHEX(%s), UNHEX(%s), UNHEX(%s), %s, %s, UNHEX(%s), %s, %s, %s, %s)
+                        `backup_eligible`, `backup_state`, `created_at`
+                    ) VALUES (UNHEX(%s), UNHEX(%s), UNHEX(%s), %s, %s, UNHEX(%s), %s, %s, %s)
                     """,
                     (
                         credential.credential_id.hex(),
@@ -70,7 +70,6 @@ class MariaDBCredentialRepository:
                         credential.aaguid.hex,
                         credential.backup_eligible,
                         credential.backup_state,
-                        display_name,
                         now,
                     ),
                 )

@@ -23,7 +23,7 @@ class RegistrationService:
             return None
         return await self._webauthn.registration_options(session=session, username=username)
 
-    async def verify(self, session: Session, challenge_id: UUID, response: str | None, display_name: str | None) -> bool:
+    async def verify(self, session: Session, challenge_id: UUID, response: str | None) -> bool:
         credential = await self._webauthn.verify_registration(challenge_id, response, session=session)
         if credential is None:
             return False
@@ -34,7 +34,7 @@ class RegistrationService:
                 logger.info('パスキー保存時に登録セッションを確認できませんでした。')
                 return False
             now = int(time())
-            inserted = await repositories.credentials.insert(session.user_id, credential, display_name, now)
+            inserted = await repositories.credentials.insert(session.user_id, credential, now)
             if not inserted:
                 logger.info('登録済みのcredential IDと重複したため、パスキー登録を拒否しました。')
             return inserted
