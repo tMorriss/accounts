@@ -20,7 +20,7 @@ from accounts.domain.models import ChallengeBinding
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
 from accounts.infrastructure.di import ApplicationProvider
-from accounts.web.security.cookies import SESSION_COOKIE_NAME
+from accounts.web.security.cookies import AUTH_COOKIE_NAME
 
 
 def set_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,7 +83,7 @@ def test_create_app_loads_settings_when_none_is_supplied(monkeypatch: pytest.Mon
 def test_openapi_describes_session_cookie_on_all_protected_routes(main_module) -> None:
     schema = main_module.app.openapi()
     cookie = schema['components']['securitySchemes']['SessionCookie']
-    assert cookie == {'type': 'apiKey', 'in': 'cookie', 'name': SESSION_COOKIE_NAME}
+    assert cookie == {'type': 'apiKey', 'in': 'cookie', 'name': AUTH_COOKIE_NAME}
     for path, operations in schema['paths'].items():
         for operation in operations.values():
             if path in {'/login', '/api/authentication/options', '/api/authentication/verify'}:
@@ -207,7 +207,7 @@ def test_pages_and_static_files(monkeypatch: pytest.MonkeyPatch, main_module: ob
     monkeypatch.setenv('COOKIE_DOMAIN', 'example.test')
     app = main_module.create_app(Settings())
     session_id = SessionId.generate()
-    valid_cookie = [(b'cookie', f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode())]
+    valid_cookie = [(b'cookie', f'{AUTH_COOKIE_NAME}={session_id.encode()}'.encode())]
 
     async def get(path: str, headers: list[tuple[bytes, bytes]]) -> tuple[int, dict[bytes, bytes], bytes]:
         scope = {

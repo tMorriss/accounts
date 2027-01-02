@@ -17,7 +17,7 @@ from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
 from accounts.web.routes import registration as registration_routes
-from accounts.web.security.cookies import SESSION_COOKIE_NAME
+from accounts.web.security.cookies import AUTH_COOKIE_NAME
 
 USER_ID = UUID(int=1)
 SESSION_ID = SessionId.generate()
@@ -44,7 +44,7 @@ def endpoint(monkeypatch):
     async def post(path, body=None, *, origin=ORIGIN, session_id=SESSION_ID):
         headers = [(b'origin', origin.encode())]
         if session_id is not None:
-            headers.append((b'cookie', f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode()))
+            headers.append((b'cookie', f'{AUTH_COOKIE_NAME}={session_id.encode()}'.encode()))
         scope = dict(type='http', method='POST', path='/api/credentials/' + path, headers=headers, query_string=b'')
         receive = AsyncMock(return_value={'type': 'http.request', 'body': json.dumps(body).encode()})
         send = AsyncMock()

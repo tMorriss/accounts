@@ -11,7 +11,7 @@ from accounts.application.services import sessions
 from accounts.config import Settings
 from accounts.domain.session_id import SessionId
 from accounts.infrastructure import database
-from accounts.web.security.cookies import SESSION_COOKIE_NAME
+from accounts.web.security.cookies import AUTH_COOKIE_NAME
 
 USER_ID = UUID(int=1)
 CURRENT_HANDLE = UUID(int=2)
@@ -42,7 +42,7 @@ def endpoint(monkeypatch, request):
     monkeypatch.setattr(database, 'create_pool', AsyncMock(return_value=pool))
     app = create_app(Settings())
     session_id = SessionId.generate()
-    cookie = f'{SESSION_COOKIE_NAME}={session_id.encode()}'.encode()
+    cookie = f'{AUTH_COOKIE_NAME}={session_id.encode()}'.encode()
 
     async def send_request(method, path='/api/sessions', *, authenticated=True, origins=()):
         headers = [(b'cookie', cookie)] if authenticated else []
