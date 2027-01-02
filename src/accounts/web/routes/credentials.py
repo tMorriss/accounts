@@ -30,7 +30,6 @@ AUTHENTICATORS: dict[str, dict[str, str]] = json.loads(
 
 class CredentialItem(TypedDict):
     credential_id: str
-    display_name: str | None
     created_at: int
     last_used_at: int | None
     aaguid: str | None
@@ -67,7 +66,6 @@ async def list_credentials(session: Annotated[Session, Depends(require_session)]
         items.append(
             {
                 'credential_id': _encode_id(credential.credential_id),
-                'display_name': credential.display_name,
                 'created_at': credential.created_at,
                 'last_used_at': credential.last_used_at,
                 'aaguid': aaguid,

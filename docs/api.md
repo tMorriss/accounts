@@ -21,14 +21,14 @@ Web画面と同一originでJSON APIを提供する。FastAPIが生成するOpenA
 両方のPOSTで有効な `__Secure-auth` Cookieと許可された `Origin` が必須。初回登録・復旧では管理CLIで発行した通常セッションを使う。Originの欠落・重複・不一致は403、有効なセッションがない場合は401となる。
 
 1. `POST /api/credentials/options` は本文不要。200のJSONから `challenge_id`（UUID文字列）と `public_key` を取得する。`public_key.user.name` と `public_key.user.displayName` には認証済みアカウントのユーザー名が入る。ブラウザーでは `PublicKeyCredential.parseCreationOptionsFromJSON(public_key)` で変換して `navigator.credentials.create` の `publicKey` に渡す。
-2. `POST /api/credentials/verify` に `challenge_id` と `attestation`（作成したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。任意の `display_name` は、空白だけの値を除く1〜100文字の表示可能な文字列とする。未指定と `null` は表示名なしとして保存する。
+2. `POST /api/credentials/verify` に `challenge_id` と `attestation`（作成したcredentialの `toJSON()` の結果）をJSONオブジェクトとして送る。
 3. 成功時は本文なしの204。無効な応答、期限切れや使用済みのchallenge、紐付けの不一致、credential IDの重複は共通の400となる。optionsを再取得してやり直す。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
 
 ## パスキー一覧・削除
 
 両方のAPIで有効な `__Secure-auth` Cookieが必須。無効なセッションは401となる。削除には許可された `Origin` も必要で、欠落・重複・不一致は403となる。
 
-- `GET /api/credentials` は200で現在のユーザーのパスキーを、登録日時とcredential IDの昇順でJSON配列として返す。各要素は `credential_id`、`display_name`、`created_at`、`last_used_at`、`aaguid`、`authenticator_name`、`authenticator_icon_dark` を持つ。認証器名とダーク背景用のSVGデータURIはサーバーがAAGUIDから取得し、対応する情報がない項目は `null` となる。AAGUIDは標準UUID文字列で、未記録の場合は `null` となる。日時はUnix秒で、表示名や最終利用日時が未記録なら該当値は `null` となる。未登録なら空の配列を返す。
+- `GET /api/credentials` は200で現在のユーザーのパスキーを、登録日時とcredential IDの昇順でJSON配列として返す。各要素は `credential_id`、`created_at`、`last_used_at`、`aaguid`、`authenticator_name`、`authenticator_icon_dark` を持つ。認証器名とダーク背景用のSVGデータURIはサーバーがAAGUIDから取得し、対応する情報がない項目は `null` となる。AAGUIDは標準UUID文字列で、未記録の場合は `null` となる。日時はUnix秒で、最終利用日時が未記録なら `null` となる。未登録なら空の配列を返す。
 - `DELETE /api/credentials/{credential_id}` は一覧の `credential_id` をパスの1セグメントに渡す。IDはパディングなしの正規のBase64URLで、デコード後は1〜1024 bytesとする。URLでそのまま使用できる。
 - 削除成功は本文なしの204。形式が無効、対象が存在しない、または他ユーザーに属する場合は共通の404。自分の最後の1件なら409で、別のパスキーの登録と紛失時の管理CLIによる復旧を案内する。内部処理エラーは詳細を含まない500となる。有効なセッションのCookieは更新しない。
 
@@ -59,7 +59,7 @@ Web画面と同一originでJSON APIを提供する。FastAPIが生成するOpenA
 | `GET` | `/sessions` | セッション管理画面（一覧、失効、ログアウト） | 必要 |
 | `GET` | `/api/credentials` | 自分のcredential一覧 | 必要 |
 | `POST` | `/api/credentials/options` | 登録用challengeとoptionsの発行 | 必要 |
-| `POST` | `/api/credentials/verify` | `challenge_id`と追加credential検証・登録。表示名は登録時に指定可能 | 必要 |
+| `POST` | `/api/credentials/verify` | `challenge_id`と追加credential検証・登録 | 必要 |
 | `DELETE` | `/api/credentials/{credential_id}` | credential削除（最後の1件は拒否） | 必要 |
 | `GET` | `/api/sessions` | 有効なセッション一覧（作成日時、期限、IP、User-Agent、各UA-CH項目を含む） | 必要 |
 | `DELETE` | `/api/sessions/{session_handle}` | 指定セッション失効 | 必要 |
