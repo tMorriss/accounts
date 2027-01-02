@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from logging import Formatter, StreamHandler, getLogger
 from pathlib import Path
 
 from dishka import make_async_container
@@ -44,10 +45,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         dishka_container = app.state.dishka_container
+        logger = getLogger('accounts')
+        handler = StreamHandler()
+        handler.setFormatter(Formatter('%(levelname)s: %(name)s: %(message)s'))
+        logger.addHandler(handler)
         try:
             await dishka_container.get(Database)
             yield
         finally:
+            logger.removeHandler(handler)
             await dishka_container.close()
 
     app = FastAPI(title='Personal Accounts', lifespan=lifespan)

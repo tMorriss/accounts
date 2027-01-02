@@ -54,7 +54,7 @@ def endpoint(monkeypatch):
     return app, post, cursor, connection
 
 
-def test_options_require_origin_and_session(endpoint):
+def test_options_require_origin_and_session(endpoint, capsys):
     app, post, cursor, _ = endpoint
 
     async def exercise():
@@ -67,12 +67,17 @@ def test_options_require_origin_and_session(endpoint):
             cursor.fetchone.side_effect = [SESSION_ROW, None]
             assert (await post('options'))[::2] == (500, b'')
             cursor.fetchone.side_effect = [SESSION_ROW]
-            cursor.execute.side_effect = [None, RuntimeError('internal')]
+            cursor.execute.side_effect = [None, RuntimeError('秘密を含む例外メッセージ')]
             assert (await post('options'))[::2] == (500, b'')
             schema = app.openapi()['paths']['/api/credentials/verify']['post']
             assert schema['requestBody']['content']['application/json']['schema']['required'] == ['challenge_id', 'attestation']
 
     asyncio.run(exercise())
+    stderr = capsys.readouterr().err
+    assert 'INFO: accounts.web.dependencies: セッションCookieが欠落または不正です。' in stderr
+    assert 'ERROR: accounts.web.routes.registration: 登録optionsの発行に失敗しました。 exception_type=RuntimeError' in stderr
+    assert '秘密を含む例外メッセージ' not in stderr
+    assert SESSION_ID.encode() not in stderr
 
 
 def test_unserializable_attestation_consumes_challenge(endpoint, monkeypatch):

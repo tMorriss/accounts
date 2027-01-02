@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from logging import getLogger
 from typing import Annotated
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -12,6 +13,8 @@ from accounts.config import Settings
 from accounts.domain.models import Session
 from accounts.domain.session_id import SessionId
 from accounts.web.security.cookies import SESSION_COOKIE_NAME, clear_auth_cookie
+
+logger = getLogger(__name__)
 
 session_cookie = APIKeyCookie(name=SESSION_COOKIE_NAME, scheme_name='SessionCookie', auto_error=False)
 
@@ -31,10 +34,15 @@ async def resolve_session(
     try:
         session_id = session_id_type.from_encoded(encoded_session_id or '')
     except ValueError:
+        logger.info('セッションCookieが欠落または不正です。')
         return None
     try:
-        return await sessions.authenticate(session_id)
-    except Exception:
+        session = await sessions.authenticate(session_id)
+        if session is None:
+            logger.info('有効なセッションが見つかりません。')
+        return session
+    except Exception as error:
+        logger.error('セッション照会に失敗しました。 exception_type=%s', type(error).__name__)
         # DB障害はログイン失敗と区別し、Cookieを消去しない。
         raise HTTPException(status_code=500, detail='処理に失敗しました。', headers={'Cache-Control': 'no-store'}) from None
 
