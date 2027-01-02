@@ -42,6 +42,8 @@ Uvicornが `accounts.main:app` を読み込み、`create_app()` がFastAPI、各
 
 ログインを含むすべてのPOST・DELETEでは、セッション照会に先立って `require_allowed_origin` を適用する。`Origin` ヘッダーが1つで、`WEBAUTHN_ORIGINS` に列挙した[許可origin](architecture.md#webauthn設定)のいずれかと完全一致することを要求する。検査に失敗した場合はCookieを変更せず403を返す。認証・登録の開始と完了には、本番のNginxで[送信元IPごとのレート制限](architecture.md#ログインパスキー登録試行のレート制限)も適用する。
 
+Origin検証で拒否した場合は、ルートの定義パスと `origin_header_count` をWARNINGで記録する。件数が0ならヘッダー欠落、1なら許可一覧との不一致、2以上なら重複を示す。受信したOrigin値は記録しない。
+
 セッション照会中のDBエラーではCookieを保持したまま500を返す。認証失敗の応答からcredentialの有無を区別できないようにする。エラー応答やログにはCookie値、challengeやWebAuthn応答の全文、DB接続情報、内部例外の詳細を含めない。
 
 ## 処理フローとトランザクション境界

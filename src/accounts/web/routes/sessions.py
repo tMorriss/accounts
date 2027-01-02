@@ -1,4 +1,5 @@
 from ipaddress import ip_address
+from logging import getLogger
 from typing import Annotated, TypedDict
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from accounts.domain.models import Session, SessionSummary
 from accounts.web.dependencies import require_session
 from accounts.web.security.cookies import clear_auth_cookie
 from accounts.web.security.csrf import require_allowed_origin
+
+logger = getLogger(__name__)
 
 router = APIRouter(
     prefix='/api',
@@ -69,7 +72,8 @@ async def list_sessions(
 ) -> list[SessionItem] | Response:
     try:
         items = [_session_item(item) for item in await service.list_active(session.user_id)]
-    except Exception:
+    except Exception as error:
+        logger.error('セッション一覧の取得に失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
     service.schedule_cleanup()
     response.headers.update(HEADERS)
@@ -92,7 +96,8 @@ async def revoke_session(
         raise _session_not_found() from None
     try:
         deleted = await service.revoke(session.user_id, handle)
-    except Exception:
+    except Exception as error:
+        logger.error('セッションの個別失効に失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
     if not deleted:
         raise _session_not_found()
@@ -108,7 +113,8 @@ async def revoke_all_sessions(
 ) -> Response:
     try:
         await service.revoke_all(session.user_id)
-    except Exception:
+    except Exception as error:
+        logger.error('セッションの全件失効に失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
     return _signed_out(settings)
 
@@ -118,6 +124,7 @@ async def revoke_all_sessions(
 async def logout(session: AuthenticatedSession, service: FromDishka[SessionService], settings: FromDishka[Settings]) -> Response:
     try:
         await service.revoke(session.user_id, session.session_handle)
-    except Exception:
+    except Exception as error:
+        logger.error('ログアウトに失敗しました。 exception_type=%s', type(error).__name__)
         return Response(status_code=500, headers=HEADERS)
     return _signed_out(settings)

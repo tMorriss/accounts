@@ -1,3 +1,4 @@
+from logging import getLogger
 from time import time
 from uuid import UUID
 
@@ -6,6 +7,8 @@ from accounts.application.services.challenges import ChallengeService
 from accounts.application.services.sessions import IssuedSession, SessionService
 from accounts.application.services.webauthn import WebAuthnService
 from accounts.domain.models import ChallengeBinding, SessionClientMetadata
+
+logger = getLogger(__name__)
 
 
 class AuthenticationService:
@@ -18,6 +21,9 @@ class AuthenticationService:
     async def verify(self, challenge_id: UUID, assertion: str | None, metadata: SessionClientMetadata) -> IssuedSession | None:
         challenge = await self._challenges.consume(challenge_id, binding=ChallengeBinding.authentication())
         if challenge is None or assertion is None:
+            logger.info(
+                '認証応答を拒否しました。 challenge_available=%s assertion_available=%s', challenge is not None, assertion is not None
+            )
             return None
 
         async with self._transaction() as repositories:

@@ -126,9 +126,15 @@ def test_authentication_dependency_rejects_and_clears_missing_invalid_and_inacti
         ([b'https://accounts.example.test'] * 2, b'accounts.example.test', 403),
     ],
 )
-def test_csrf_dependency_requires_one_configured_https_origin(web_app, origins: list[bytes], host: bytes, expected_status: int) -> None:
+def test_csrf_dependency_requires_one_configured_https_origin(
+    web_app, caplog, origins: list[bytes], host: bytes, expected_status: int
+) -> None:
     app, _ = web_app
     headers = [(b'origin', origin) for origin in origins]
     headers.append((b'host', host))
 
     assert request(app, 'POST', headers)['status'] == expected_status
+    if expected_status == 403:
+        assert caplog.messages == [f'Origin検証で403を返しました。 route=/private origin_header_count={len(origins)}']
+    else:
+        assert not caplog.messages

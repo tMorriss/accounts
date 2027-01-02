@@ -164,6 +164,7 @@ podman exec accounts-app accounts issue-session USER_UUID
 
 ## 再起動・更新・DB復旧
 
+- アプリのログは `podman logs accounts-app` で確認する。セッションやWebAuthn応答の拒否理由は `INFO`、Origin検証の拒否は `WARNING` で記録する。内部エラーは `ERROR` で、失敗した操作と、例外がある場合は例外の型を記録する。
 - 再起動は `systemctl --user restart accounts-app.service accounts-nginx.service` を使う。失敗時は `journalctl --user -u accounts-app -u accounts-nginx` を確認する。
 - DB復旧時はアプリを停止し、DB管理側でダンプを検証して復元する。公開を再開する前に、復元先で過去のセッションとchallengeを失効させる。
 
