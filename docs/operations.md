@@ -12,7 +12,7 @@
 
 [Nginxの配布設定](../deploy/nginx/nginx.conf)で、画面と同じHTTPS originの `/static/<BUILD_TAG>/` からCSSとJavaScriptを直接配信する。アプリのHTMLとNginxの配信ディレクトリにはビルド時に同じタグを埋め込む。JavaScriptモジュールは相対パスで同じタグの `api.js` を読み込む。両イメージは同時に更新する。
 
-ブラウザーが自動取得できるよう、Nginxは `/favicon.ico` でもアイコンを直接配信する。画像は [attestation_checker の favicon](https://github.com/tMorriss/attestation_checker/blob/main/static/favicon.ico) と同じものを使用する。
+ブラウザーが自動取得できるよう、Nginxは `/favicon.ico` でもアイコンを直接配信する。
 
 [ビルド対象](../.containerignore)は、配布に必要なソース、テンプレート、認証器一覧、静的ファイル、依存定義、README、Nginx設定に限定する。HTMLテンプレートや設定を静的ファイルとして公開しない。秘密情報はビルドに渡さない。
 
